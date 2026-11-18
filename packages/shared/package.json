@@ -1,0 +1,20 @@
+{
+  "name": "@vorqara/shared",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Shared types and utilities for Vorqara Code services",
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit"
+  },
+  "devDependencies": {
+    "typescript": "^5.8.0"
+  }
+}

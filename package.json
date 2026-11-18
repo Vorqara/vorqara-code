@@ -1,0 +1,25 @@
+{
+  "name": "vorqara-code",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Vorqara Code - Application Security and DevSecOps platform by Vorqara Technologies",
+  "license": "UNLICENSED",
+  "workspaces": [
+    "apps/*",
+    "packages/*",
+    "workers/*"
+  ],
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "build:web": "npm run build --workspace @vorqara/web",
+    "build:api": "npm run build --workspace @vorqara/api",
+    "build:worker": "npm run build --workspace @vorqara/scanner-worker",
+    "build:shared": "npm run build --workspace @vorqara/shared",
+    "build": "npm run build:shared && npm run build:api && npm run build:worker && npm run build:web",
+    "start:api": "npm run start --workspace @vorqara/api",
+    "start:web": "npm run start --workspace @vorqara/web",
+    "typecheck": "npm run typecheck --workspaces --if-present"
+  }
+}
