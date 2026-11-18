@@ -54,8 +54,11 @@ export default function HomePage() {
     <div className="shell">
       <header className="topbar">
         <div className="brand">
-          <span className="brand-mark">V</span>
-          Vorqara Code
+          <img
+            className="brand-logo"
+            src="/assets/vorqara-code-logo-stacked-dark.svg"
+            alt="Vorqara Code"
+          />
         </div>
       </header>
 

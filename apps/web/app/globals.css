@@ -60,23 +60,14 @@ a:hover {
 .brand {
   display: flex;
   align-items: center;
-  gap: 10px;
-  font-weight: 700;
-  font-size: 16px;
-  letter-spacing: 0.02em;
 }
 
-.brand-mark {
-  width: 26px;
-  height: 26px;
-  border-radius: 6px;
-  background: linear-gradient(135deg, var(--primary), #1a5fd0);
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 13px;
-  font-weight: 800;
-  color: #ffffff;
+.brand-logo {
+  display: block;
+  width: 88px;
+  height: 56px;
+  object-fit: contain;
+  object-position: center;
 }
 
 .main {
