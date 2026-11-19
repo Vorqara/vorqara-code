@@ -1,3 +1,4 @@
+
 {
   "name": "vorqara-code",
   "version": "0.1.0",
@@ -21,5 +22,12 @@
     "start:api": "npm run start --workspace @vorqara/api",
     "start:web": "npm run start --workspace @vorqara/web",
     "typecheck": "npm run typecheck --workspaces --if-present"
+  },
+  "overrides": {
+    "postcss": "^8.5.23",
+    "@nestjs/cli": {
+      "glob": "^14.0.2"
+    }
   }
 }
+
