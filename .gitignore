@@ -1,11 +1,43 @@
+
+# Dependencies
 node_modules/
+
+# Environment variables and secrets
 .env
+.env.*
+!.env.example
+
+# Build output
+**/dist/
+**/.next/
+**/build/
+**/out/
+**/coverage/
+
+# TypeScript build cache
+*.tsbuildinfo
+
+# Logs
+*.log
+npm-debug.log*
+yarn-debug.log*
+pnpm-debug.log*
+
+# Local editor and operating system files
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# Vite temporary files
 vite.config.js.timestamp-*.mjs
 vite.config.mjs.timestamp-*.mjs
 vite.config.cjs.timestamp-*.mjs
 vite.config.ts.timestamp-*.mjs
 vite.config.mts.timestamp-*.mjs
 vite.config.cts.timestamp-*.mjs
+
+# Vitest temporary files
 vitest.config.js.timestamp-*.mjs
 vitest.config.mjs.timestamp-*.mjs
 vitest.config.cjs.timestamp-*.mjs
