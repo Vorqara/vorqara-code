@@ -37,6 +37,15 @@ function createHarness(senderOverride) {
         expiresAt: new Date("2030-01-01T00:00:00.000Z"),
       };
     },
+    listIdentityWorkspaces: async (...args) => {
+      calls.listWorkspaces = args;
+      return [{
+        workspaceId: "123e4567-e89b-42d3-a456-426614174004",
+        workspaceName: "Personal workspace",
+        accountType: "personal",
+        role: "owner",
+      }];
+    },
     revokeAuthSession: async (...args) => { calls.revoke = args; },
   };
   const sent = [];
@@ -168,4 +177,13 @@ test("invalid or expired verification challenges map to HTTP 401", async () => {
     }),
     (error) => error.status === 401,
   );
+});
+
+test("workspace listing is bound to the verified refresh session", async () => {
+  const h = createHarness();
+  const workspaces = await h.service.listWorkspaces("A".repeat(43));
+  assert.equal(h.calls.listWorkspaces[0].length, 32);
+  assert.equal(workspaces.length, 1);
+  assert.equal(workspaces[0].accountType, "personal");
+  assert.equal(workspaces[0].role, "owner");
 });
