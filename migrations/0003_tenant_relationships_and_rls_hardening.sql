@@ -32,7 +32,7 @@ ALTER TABLE app.audit_log
     DROP CONSTRAINT audit_log_actor_id_fkey,
     ADD CONSTRAINT audit_actor_same_tenant_fk
         FOREIGN KEY (tenant_id, actor_id)
-        REFERENCES app.users (tenant_id, id)
+        REFERENCES app.tenant_memberships (tenant_id, identity_id)
         ON DELETE SET NULL (actor_id);
 
 -- Audit history must not disappear as a side effect of deleting a tenant.
