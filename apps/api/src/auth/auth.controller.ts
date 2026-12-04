@@ -3,6 +3,7 @@ import {
   Body,
   Controller,
   Get,
+  Header,
   HttpCode,
   Post,
   Req,
@@ -64,6 +65,7 @@ function clearSessionCookie(response: Response): void {
 export class AuthController {
   constructor(private readonly auth: AuthService) {}
 
+  @Header("Cache-Control", "no-store")
   @Post("request-code")
   @HttpCode(202)
   async requestCode(
@@ -79,6 +81,7 @@ export class AuthController {
     };
   }
 
+  @Header("Cache-Control", "no-store")
   @Post("verify")
   @HttpCode(200)
   async verifyCode(
@@ -106,6 +109,7 @@ export class AuthController {
     return { authenticated: true, identityId: result.identityId };
   }
 
+  @Header("Cache-Control", "no-store")
   @Get("session")
   async getSession(@Req() request: Request): Promise<
     | { authenticated: false }
@@ -123,6 +127,7 @@ export class AuthController {
       : { authenticated: false };
   }
 
+  @Header("Cache-Control", "no-store")
   @Post("refresh")
   @HttpCode(200)
   async refresh(
@@ -142,6 +147,7 @@ export class AuthController {
     }
   }
 
+  @Header("Cache-Control", "no-store")
   @Post("logout")
   @HttpCode(204)
   async logout(
