@@ -182,7 +182,7 @@ RESET ROLE;
 -- workspace, then issues and rotates opaque sessions. Reuse of an old
 -- rotated refresh token revokes the identity's active sessions.
 SET ROLE vorqara_app;
-DO $
+DO $$
 DECLARE
     challenge_id UUID;
     result_record RECORD;
@@ -267,8 +267,48 @@ BEGIN
       RAISE EXCEPTION 'Refresh-token reuse did not revoke the active session';
     END IF;
 END
-$;
+$$;
 RESET ROLE;
+
+-- The BYPASSRLS authentication executor is a non-login, narrowly
+-- privileged function owner and is not assumable by the API runtime.
+DO $
+DECLARE
+    can_login BOOLEAN;
+    bypass_rls BOOLEAN;
+    function_owner TEXT;
+BEGIN
+    SELECT rolcanlogin, rolbypassrls INTO can_login, bypass_rls
+      FROM pg_roles WHERE rolname = 'vorqara_auth_executor';
+    IF can_login IS DISTINCT FROM false OR bypass_rls IS DISTINCT FROM true THEN
+      RAISE EXCEPTION 'Authentication executor must be NOLOGIN and BYPASSRLS';
+    END IF;
+
+    IF pg_has_role('vorqara_app', 'vorqara_auth_executor', 'MEMBER') THEN
+      RAISE EXCEPTION 'API runtime role must not be a member of authentication executor';
+    END IF;
+
+    IF has_table_privilege('vorqara_app', 'app.auth_challenges', 'SELECT') THEN
+      RAISE EXCEPTION 'API runtime role must not directly read authentication challenges';
+    END IF;
+
+    SELECT r.rolname INTO function_owner
+      FROM pg_proc p
+      JOIN pg_roles r ON r.oid = p.proowner
+     WHERE p.oid = 'app.complete_email_auth(uuid,text,bytea,bytea,timestamptz)'::regprocedure;
+    IF function_owner <> 'vorqara_auth_executor' THEN
+      RAISE EXCEPTION 'Email authentication SECURITY DEFINER function has unexpected owner: %', function_owner;
+    END IF;
+
+    IF NOT has_function_privilege(
+      'vorqara_app',
+      'app.complete_email_auth(uuid,text,bytea,bytea,timestamptz)',
+      'EXECUTE'
+    ) THEN
+      RAISE EXCEPTION 'API runtime role cannot execute email authentication completion';
+    END IF;
+END
+$;
 
 DO $
 DECLARE
