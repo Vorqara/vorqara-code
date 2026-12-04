@@ -1,0 +1,11 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+: "${DATABASE_URL:?DATABASE_URL must point to a disposable PostgreSQL test database}"
+
+psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f migrations/0001_core_schema.sql
+psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f migrations/tests/0002_seed_legacy.sql
+psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f migrations/0002_identity_memberships_and_sessions.sql
+psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f migrations/tests/0002_assertions.sql
+
+echo "Database migration and tenant RLS smoke tests passed."
