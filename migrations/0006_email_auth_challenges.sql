@@ -46,15 +46,15 @@ AS $$
 DECLARE
     normalized_email TEXT := lower(btrim(p_email));
     challenge_id UUID;
-    current_time TIMESTAMPTZ := clock_timestamp();
+    v_now TIMESTAMPTZ := clock_timestamp();
 BEGIN
     IF normalized_email = '' OR length(normalized_email) > 320
        OR position('@' IN normalized_email) < 2
        OR p_purpose NOT IN ('signup', 'login')
        OR p_code_hash IS NULL OR octet_length(p_code_hash) <> 32
        OR (p_requester_hash IS NOT NULL AND octet_length(p_requester_hash) <> 32)
-       OR p_expires_at <= current_time
-       OR p_expires_at > current_time + interval '15 minutes' THEN
+       OR p_expires_at <= v_now
+       OR p_expires_at > v_now + interval '15 minutes' THEN
         RAISE EXCEPTION 'Invalid authentication challenge request'
             USING ERRCODE = '22023';
     END IF;
@@ -64,16 +64,16 @@ BEGIN
 
     IF (SELECT count(*) FROM app.auth_challenges
         WHERE email = normalized_email
-          AND created_at > current_time - interval '15 minutes') >= 3
+          AND created_at > v_now - interval '15 minutes') >= 3
        OR (SELECT count(*) FROM app.auth_challenges
            WHERE email = normalized_email
-             AND created_at > current_time - interval '24 hours') >= 10 THEN
+             AND created_at > v_now - interval '24 hours') >= 10 THEN
         RAISE EXCEPTION 'Authentication challenge rate limit exceeded'
             USING ERRCODE = 'P0001';
     END IF;
 
     UPDATE app.auth_challenges
-       SET invalidated_at = current_time
+       SET invalidated_at = v_now
      WHERE email = normalized_email
        AND purpose = p_purpose
        AND consumed_at IS NULL
