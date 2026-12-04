@@ -153,6 +153,15 @@ export class AuthService {
       : null;
   }
 
+  async listWorkspaces(refreshToken: string): Promise<Array<{
+    workspaceId: string;
+    workspaceName: string;
+    accountType: "personal" | "team" | "enterprise";
+    role: "owner" | "admin" | "member" | "viewer";
+  }>> {
+    return this.db.listIdentityWorkspaces(this.tokenDigest(refreshToken));
+  }
+
   async logout(refreshToken: string): Promise<void> {
     await this.db.revokeAuthSession(this.tokenDigest(refreshToken));
   }
