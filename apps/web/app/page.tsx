@@ -115,7 +115,11 @@ export default function HomePage() {
     <div className="auth-shell">
       <header className="auth-topbar">
         <a className="wordmark" href="/" aria-label="Vorqara Code home">
-          <span>VORQARA <strong>CODE</strong></span>
+          <img src="/branding/vorqara-code-icon.svg" alt="" width="38" height="38" />
+          <span className="wordmark-type">
+            <span className="wordmark-name">VORQARA</span>
+            <span className="wordmark-product">CODE</span>
+          </span>
         </a>
         <span className="topbar-caption">Application Security Platform</span>
       </header>
