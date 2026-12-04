@@ -22,7 +22,7 @@ Do not replace the default with console logging, return codes in API responses, 
 
 ## Required runtime configuration
 
-- `DATABASE_URL`: connection string for the restricted `vorqara_app` runtime role, not the migration owner or a superuser.
+- `DATABASE_URL`: connection string for a dedicated LOGIN role that is a member of the NOLOGIN `vorqara_app` privilege role (the CI example is `vorqara_test_login`). Do not connect as the migration owner or a superuser. Provision a unique production login credential out-of-band.
 - `AUTH_CHALLENGE_SECRET`: independent cryptographically random secret of at least 32 bytes. Generate with `openssl rand -base64 48`.
 - `API_ALLOWED_ORIGINS`: exact browser origins permitted to use credentialed API requests. Production startup already fails if this is missing.
 - `NODE_ENV=production`: enables Secure cookies.
