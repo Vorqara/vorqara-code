@@ -19,7 +19,8 @@ BEGIN
 END
 $role$;
 
-GRANT USAGE ON SCHEMA app TO vorqara_auth_executor;
+-- CREATE is temporarily required to transfer SECURITY DEFINER function ownership.
+GRANT USAGE, CREATE ON SCHEMA app TO vorqara_auth_executor;
 GRANT SELECT, INSERT, UPDATE ON app.auth_challenges TO vorqara_auth_executor;
 GRANT SELECT, INSERT, UPDATE ON app.identities, app.tenants,
     app.tenant_memberships, app.auth_sessions TO vorqara_auth_executor;
@@ -302,5 +303,8 @@ ALTER FUNCTION app.rotate_auth_session(BYTEA, BYTEA, TIMESTAMPTZ)
     OWNER TO vorqara_auth_executor;
 ALTER FUNCTION app.revoke_auth_session(BYTEA)
     OWNER TO vorqara_auth_executor;
+
+-- The function owner needs only schema USAGE at runtime.
+REVOKE CREATE ON SCHEMA app FROM vorqara_auth_executor;
 
 COMMIT;
