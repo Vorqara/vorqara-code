@@ -21,3 +21,8 @@ VALUES
   ('30000000-0000-4000-8000-000000000002',
    '10000000-0000-4000-8000-000000000002',
    'tenant-two-repo', 'https://github.com/example/two');
+
+-- Test-only login role: inherits application privileges but is not a table owner
+-- and does not have BYPASSRLS. Never provision this credential in production.
+CREATE ROLE vorqara_test_login LOGIN PASSWORD 'ci-only-test-password';
+GRANT vorqara_app TO vorqara_test_login;
