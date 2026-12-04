@@ -1,120 +1,71 @@
-# Vorqara Code — Initial Database and Tenant-Isolation Review
+# Vorqara Code — Database Tenant-Isolation Review
 
 Review date: 2026-12-04
-Reviewed files: `migrations/0001_core_schema.sql`, `apps/api/src/database/database.service.ts`, `migrations/README.md`
-Status: Findings and recommendations only. No schema or production database changes made.
+Baseline reviewed: `migrations/0001_core_schema.sql`
+Follow-up migrations: `0002_identity_memberships_and_sessions.sql`, `0003_tenant_relationships_and_rls_hardening.sql`
 
-## Executive assessment
+## Current assessment
 
-The initial migration enables PostgreSQL Row Level Security (RLS), which is a useful starting point. It is not yet safe to treat the schema as production-ready multi-tenant isolation. The API currently has no authenticated request pipeline, and the tenant helper accepts a tenant ID as a method argument without proving the caller is authorised for it.
+The initial schema in migration 0001 was not sufficient for production multi-tenant isolation. The follow-up migrations now introduce global identities, tenant memberships, opaque refresh-session storage, invitation records, composite tenant-aware foreign keys, explicit write checks for the legacy tenant/user tables, and FORCE ROW LEVEL SECURITY.
 
-Do not connect real customer repositories or store production customer source code until the findings below are resolved and tested.
+These are database-layer improvements, not a complete authentication system. No authenticated request pipeline, invitation delivery, session rotation endpoint, organisation bootstrap service, or production runtime database role has been implemented yet. Do not connect customer repositories or store customer source code until the remaining blockers below are resolved and tested.
 
-## Findings
+## Changes implemented in follow-up migrations
 
-### DB-01 — Tenant context is not yet bound to authenticated identity
-Severity: Critical architectural blocker
+- **Identity model:** global `app.identities` separated from `app.tenant_memberships`; a person can belong to multiple organisations with a role per membership.
+- **Legacy migration:** existing `app.users` IDs are preserved as identity IDs and copied into memberships. Existing password hashes are carried forward. Email addresses are deliberately not marked verified by the migration.
+- **Case-insensitive email uniqueness:** duplicate legacy addresses that differ only by case cause migration 0002 to stop with an actionable error rather than silently merge accounts.
+- **Sessions:** `app.auth_sessions` stores only a 32-byte refresh-token hash, with expiry and revocation metadata.
+- **Invitations:** tenant-scoped invitation records store token hashes and restrict invited roles to admin/member/viewer; owner transfer is not an invitation role.
+- **Tenant-consistent references:** scans must reference repositories in the same tenant; findings must reference scans in the same tenant; audit actors must be identities with a membership in the event's tenant.
+- **Audit retention:** deleting a tenant is restricted while audit history exists.
+- **RLS:** explicit `WITH CHECK` policies are applied to legacy tenants/users; all protected tables have FORCE ROW LEVEL SECURITY.
 
-`DatabaseService.withTenant(tenantId, fn)` sets the supplied tenant ID as a transaction-local setting. No inspected authentication/session or membership layer establishes that the caller is entitled to that tenant. If a future controller passes a caller-controlled tenant ID, RLS will faithfully scope queries to the wrong tenant.
+## Remaining blockers
 
-Required:
-- Authenticate user/service identity before tenant-scoped operations.
-- Resolve tenant membership and role from trusted server-side data.
-- Derive tenant context server-side; never accept a raw tenant ID as proof of authority.
-- Restrict direct access to the helper to trusted application services.
-- Test that changing request body/header tenant identifiers cannot change the effective tenant.
+### DB-01 — Trusted identity-to-tenant resolution is not implemented
+Severity: Critical
 
-### DB-02 — INSERT policies are missing for tenants and users
+`DatabaseService.withTenant(tenantId, fn)` accepts a tenant ID argument. It does not itself prove that the current identity belongs to that tenant or has the required role. The future request pipeline must authenticate the session, resolve an active membership from trusted server-side data, enforce role permissions, and only then set transaction-local identity and tenant context. Client-supplied tenant IDs must never establish authority.
+
+### DB-02 — Bootstrap and privileged membership lifecycle
 Severity: High
 
-The policies `tenants_isolation` and `users_tenant_isolation` define `USING` but no explicit `WITH CHECK`. They do not provide the intended insert-time tenant validation. Under the current application grants, tenant/user creation workflows cannot safely be implemented as assumed.
+The schema does not yet implement secure first-organisation creation, ownership transfer, membership suspension/removal, invitation acceptance, or role-change authorization. Ordinary members must not be able to create tenants, invite owners, or elevate their own role.
 
-Required:
-- Define narrowly scoped creation/bootstrap flows.
-- Add explicit `WITH CHECK` policies for allowed writes.
-- Avoid allowing an ordinary tenant member to create a tenant or grant themselves privileged membership.
-- Prefer a controlled bootstrap function/service with a dedicated least-privilege role where justified.
-- Test INSERT, UPDATE and DELETE semantics for each table and role.
-
-### DB-03 — Foreign keys do not enforce tenant-consistent relationships
+### DB-03 — Runtime database role is not yet proven safe
 Severity: High
 
-The schema uses single-column foreign keys from scans to repositories, findings to scans and audit records to users. PostgreSQL referential-integrity checks do not themselves enforce RLS visibility. A row with the current tenant ID could potentially reference a related row belonging to another tenant if its identifier is known or supplied.
+Migration 0001 creates `vorqara_app NOLOGIN`, but no production login role or role-membership provisioning has been implemented. The eventual runtime connection must not be a superuser, table owner, or `BYPASSRLS` role, and must not be able to assume migration/owner roles. CI currently exercises the non-login application role under RLS, not the final deployed role topology.
 
-Required:
-- Add tenant-scoped unique keys on parent rows, such as `(tenant_id, id)`.
-- Replace or supplement relationships with composite foreign keys that include `tenant_id`.
-- Apply this consistently to scans/repositories, findings/scans and audit actor/user relationships where the data model requires same-tenant ownership.
-- Add negative tests attempting cross-tenant references.
-
-### DB-04 — Runtime role deployment and RLS bypass characteristics are unverified
+### DB-04 — Session resolution and account recovery are not implemented
 Severity: High
 
-The migration creates `vorqara_app NOLOGIN` and grants it table privileges, but the repository does not show how a real login role is provisioned or made a member of this role. It also does not establish whether the actual connection role owns protected tables, has `BYPASSRLS`, or can assume a privileged role.
+The session table is storage only. Secure token issuance, refresh rotation, reuse detection, revocation, email verification, password reset, rate limiting, and account recovery still require API implementation and tests. No session cookie or login endpoint should be considered available yet.
 
-Required:
-- Separate migration/owner role from runtime role.
-- Ensure the runtime connection role is not table owner and has no `BYPASSRLS`.
-- Review role membership, SET ROLE privileges, schema grants and default privileges.
-- Consider `FORCE ROW LEVEL SECURITY` where appropriate, while retaining a controlled migration path.
-- Verify actual role attributes in CI/integration environment.
-
-### DB-05 — User identity and tenant membership are coupled
-Severity: Medium / architecture decision
-
-The `users` table has one `tenant_id` and a globally unique email. This means one user identity cannot naturally belong to multiple organisations. That may be acceptable for a deliberately single-tenant-per-user first release, but it is restrictive for an organisation SaaS model.
-
-Recommendation:
-- Decide whether a person can belong to multiple customer organisations.
-- If yes, separate global user identity from tenant membership and store role on the membership.
-- Define invite acceptance, account recovery, membership revocation and organisation switching before building authentication UI.
-- Do not change the schema until this product decision is confirmed.
-
-### DB-06 — Tenant deletion cascades into audit history
+### DB-05 — Transaction helper integration tests remain incomplete
 Severity: Medium
 
-Tenant foreign keys use `ON DELETE CASCADE`, including the audit log. A tenant deletion could remove the corresponding audit history.
+The tenant helper now validates UUID syntax, uses transaction-local context, rolls back on callback errors, and discards a connection if rollback fails. Dedicated integration tests for commit/rollback/pool reuse and identity-plus-tenant context still need to be added.
 
-Recommendation:
-- Define legal, contractual and operational audit retention requirements.
-- Prefer an explicit tenant offboarding and retention workflow over casual hard deletion.
-- Consider immutable archival or controlled tombstoning before data purge, subject to privacy and retention requirements.
+## Automated checks
 
-### DB-07 — Tenant transaction helper needs stronger failure handling and tests
-Severity: Medium
+The CI workflow now includes a disposable PostgreSQL 16 service and runs the three migrations plus smoke assertions. The assertions cover:
 
-The helper correctly uses transaction-local `set_config(..., true)`, which is preferable to session-scoped tenant state. However, rollback failure handling and connection-pool reset behaviour are not tested. The helper's callback type also erases the query result type.
+1. Legacy user-to-identity and membership migration.
+2. No automatic email-verification claim.
+3. Cross-tenant repository-to-scan references are rejected by composite foreign keys.
+4. Identity, membership and legacy-user reads are restricted by RLS context.
+5. FORCE ROW LEVEL SECURITY is enabled on protected data.
 
-Required:
-- Add tests for normal completion, callback failure, rollback, connection release and reuse.
-- Ensure a failed rollback cannot silently return a contaminated connection to the pool; destroy the connection if its transaction state is uncertain.
-- Validate tenant ID format before beginning the transaction.
-- Keep tenant context transaction-local.
-- Preserve generic query result typing.
+These are foundational smoke tests, not a full authorization test suite or penetration test. Expand them to cover INSERT/UPDATE/DELETE policy behaviour, all protected tables, membership role boundaries, audit integrity, invitation abuse, session revocation, and pooled connection reuse.
 
-## Required acceptance tests before production
+## Migration and production safeguards
 
-1. Two tenants cannot read each other's tenants, users, repositories, scans, findings or audit rows.
-2. Tenant A cannot insert/update/delete a row with Tenant B's tenant ID.
-3. Tenant A cannot create a scan referencing Tenant B's repository.
-4. Tenant A cannot create a finding referencing Tenant B's scan.
-5. Tenant A cannot create an audit event referencing another tenant's user where tenant-local actors are required.
-6. An ordinary user cannot create a tenant or elevate their own role.
-7. Runtime database role is not owner and does not have `BYPASSRLS`.
-8. A pooled connection reused after commit, rollback and exceptions cannot retain prior tenant context.
-9. Missing/invalid tenant context denies access.
-10. API callers cannot select another tenant by changing request fields or headers.
-
-## Recommended next implementation sequence
-
-1. Decide the user identity / multi-organisation membership model.
-2. Design controlled tenant bootstrap and membership lifecycle.
-3. Create a new migration with composite tenant-consistent keys and foreign keys.
-4. Define RLS policies by operation and role, with explicit `USING` and `WITH CHECK`.
-5. Provision separate migration and runtime roles in a disposable PostgreSQL integration environment.
-6. Add automated positive and negative integration tests.
-7. Only then implement the authenticated tenant-scoped API workflow.
-
-## Change control
-
-This review does not modify the existing migration. Do not edit an already-applied migration; implement corrections as a new, reviewed migration after the identity and membership decisions are settled. This review is not a penetration test or proof of exploitability in a deployed environment.
+- Never edit a migration that has been applied; create a new forward-only migration.
+- Apply migrations only to disposable CI databases during development.
+- Before any staging or production migration, take a verified backup and rehearse restore.
+- Run a preflight query for duplicate case-insensitive emails and cross-tenant references.
+- Use a separate migration owner and restricted runtime role.
+- Do not run production migrations until the full migration chain and rollback/restore procedure have been reviewed.
+- No production database was modified by this repository work.
