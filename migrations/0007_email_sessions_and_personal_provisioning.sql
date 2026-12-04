@@ -152,6 +152,34 @@ AS $$
        AND i.email_verified_at IS NOT NULL;
 $$;
 
+CREATE OR REPLACE FUNCTION app.list_identity_workspaces(
+    p_refresh_token_hash BYTEA
+) RETURNS TABLE (
+    workspace_id UUID,
+    workspace_name TEXT,
+    account_type TEXT,
+    role TEXT
+)
+LANGUAGE sql
+SECURITY DEFINER
+SET search_path = app, pg_temp
+AS $
+    SELECT t.id, t.name, t.account_type, m.role
+      FROM app.auth_sessions AS s
+      JOIN app.identities AS i ON i.id = s.identity_id
+      JOIN app.tenant_memberships AS m ON m.identity_id = i.id
+      JOIN app.tenants AS t ON t.id = m.tenant_id
+     WHERE s.refresh_token_hash = p_refresh_token_hash
+       AND octet_length(p_refresh_token_hash) = 32
+       AND s.revoked_at IS NULL
+       AND s.expires_at > clock_timestamp()
+       AND i.status = 'active'
+       AND i.email_verified_at IS NOT NULL
+       AND m.status = 'active'
+       AND t.deleted_at IS NULL
+     ORDER BY CASE WHEN t.account_type = 'personal' THEN 0 ELSE 1 END, t.name;
+$;
+
 CREATE OR REPLACE FUNCTION app.rotate_auth_session(
     p_old_refresh_token_hash BYTEA,
     p_new_refresh_token_hash BYTEA,
@@ -245,11 +273,13 @@ $$;
 
 REVOKE ALL ON FUNCTION app.complete_email_auth(UUID, TEXT, BYTEA, BYTEA, TIMESTAMPTZ) FROM PUBLIC;
 REVOKE ALL ON FUNCTION app.resolve_auth_session(BYTEA) FROM PUBLIC;
+REVOKE ALL ON FUNCTION app.list_identity_workspaces(BYTEA) FROM PUBLIC;
 REVOKE ALL ON FUNCTION app.rotate_auth_session(BYTEA, BYTEA, TIMESTAMPTZ) FROM PUBLIC;
 REVOKE ALL ON FUNCTION app.revoke_auth_session(BYTEA) FROM PUBLIC;
 
 GRANT EXECUTE ON FUNCTION app.complete_email_auth(UUID, TEXT, BYTEA, BYTEA, TIMESTAMPTZ) TO vorqara_app;
 GRANT EXECUTE ON FUNCTION app.resolve_auth_session(BYTEA) TO vorqara_app;
+GRANT EXECUTE ON FUNCTION app.list_identity_workspaces(BYTEA) TO vorqara_app;
 GRANT EXECUTE ON FUNCTION app.rotate_auth_session(BYTEA, BYTEA, TIMESTAMPTZ) TO vorqara_app;
 GRANT EXECUTE ON FUNCTION app.revoke_auth_session(BYTEA) TO vorqara_app;
 
@@ -265,6 +295,8 @@ ALTER FUNCTION app.invalidate_auth_challenge(UUID, TEXT)
 ALTER FUNCTION app.complete_email_auth(UUID, TEXT, BYTEA, BYTEA, TIMESTAMPTZ)
     OWNER TO vorqara_auth_executor;
 ALTER FUNCTION app.resolve_auth_session(BYTEA)
+    OWNER TO vorqara_auth_executor;
+ALTER FUNCTION app.list_identity_workspaces(BYTEA)
     OWNER TO vorqara_auth_executor;
 ALTER FUNCTION app.rotate_auth_session(BYTEA, BYTEA, TIMESTAMPTZ)
     OWNER TO vorqara_auth_executor;
