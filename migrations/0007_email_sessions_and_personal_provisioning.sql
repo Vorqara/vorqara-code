@@ -9,7 +9,7 @@ BEGIN;
 -- principal. BYPASSRLS is necessary only for these tightly scoped functions
 -- to look up an identity before its ID is known and atomically provision it.
 -- The API runtime cannot SET ROLE to this principal.
-DO $
+DO $role$
 BEGIN
     IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'vorqara_auth_executor') THEN
         CREATE ROLE vorqara_auth_executor NOLOGIN BYPASSRLS;
@@ -17,7 +17,7 @@ BEGIN
         ALTER ROLE vorqara_auth_executor NOLOGIN BYPASSRLS;
     END IF;
 END
-$;
+$role$;
 
 GRANT USAGE, CREATE ON SCHEMA app TO vorqara_auth_executor;
 GRANT SELECT, INSERT, UPDATE ON app.auth_challenges TO vorqara_auth_executor;
