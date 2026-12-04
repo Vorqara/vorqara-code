@@ -11,7 +11,7 @@ VALUES
    'owner@example.test', '$argon2id$test-hash-one', 'owner'),
   ('20000000-0000-4000-8000-000000000002',
    '10000000-0000-4000-8000-000000000002',
-   'member@example.test', '$argon2id$test-hash-two', 'member');
+   'member@example.test', '$argon2id$test-hash-two', 'owner');
 
 INSERT INTO app.repositories (id, tenant_id, name, remote_url)
 VALUES
