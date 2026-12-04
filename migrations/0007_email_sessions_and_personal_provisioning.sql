@@ -47,7 +47,7 @@ DECLARE
     resolved_session UUID;
     was_created BOOLEAN := false;
     personal_workspace UUID;
-    display_name TEXT;
+    identity_status TEXT;
     v_now TIMESTAMPTZ := clock_timestamp();
 BEGIN
     IF normalized_email = '' OR length(normalized_email) > 320
@@ -71,7 +71,7 @@ BEGIN
     PERFORM pg_advisory_xact_lock(hashtextextended(normalized_email, 0));
 
     SELECT i.id, i.status
-      INTO resolved_identity, display_name
+      INTO resolved_identity, identity_status
       FROM app.identities AS i
      WHERE lower(i.email) = normalized_email
      FOR UPDATE;
@@ -84,7 +84,7 @@ BEGIN
             (resolved_identity, normalized_email, 'active', v_now, v_now, v_now);
         was_created := true;
     ELSE
-        IF display_name <> 'active' THEN
+        IF identity_status <> 'active' THEN
             RAISE EXCEPTION 'This account is unavailable'
                 USING ERRCODE = '28000';
         END IF;
@@ -194,6 +194,16 @@ BEGIN
     END IF;
 
     IF old_session.expires_at <= v_now THEN
+        UPDATE app.auth_sessions SET revoked_at = v_now WHERE id = old_session.id;
+        RETURN NULL;
+    END IF;
+
+    IF NOT EXISTS (
+        SELECT 1 FROM app.identities
+        WHERE id = old_session.identity_id
+          AND status = 'active'
+          AND email_verified_at IS NOT NULL
+    ) THEN
         UPDATE app.auth_sessions SET revoked_at = v_now WHERE id = old_session.id;
         RETURN NULL;
     END IF;
