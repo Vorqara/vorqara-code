@@ -1,4 +1,8 @@
 const assert = require("node:assert/strict");
+
+if (process.env.APP_DATABASE_URL) {
+  process.env.DATABASE_URL = process.env.APP_DATABASE_URL;
+}
 const { DatabaseService } = require("../apps/api/dist/database/database.service");
 
 const tenantOne = "10000000-0000-4000-8000-000000000001";
@@ -13,11 +17,9 @@ async function main() {
   try {
     await db.onModuleInit();
 
-    // Prove that a failed callback rolls back and the pooled connection can
-    // safely be reused for a different tenant without retaining prior context.
+    // A failed tenant transaction must roll back cleanly before pool reuse.
     await assert.rejects(
       db.withTenant(tenantOne, async (run) => {
-        await run("SET LOCAL ROLE vorqara_app");
         await run(
           "SELECT set_config('app.current_identity_id', $1, true)",
           [identityOne],
@@ -31,26 +33,33 @@ async function main() {
       /intentional rollback test/,
     );
 
-    await db.withTenant(tenantTwo, async (run) => {
-      await run("SET LOCAL ROLE vorqara_app");
-      await run(
-        "SELECT set_config('app.current_identity_id', $1, true)",
-        [identityTwo],
-      );
+    await db.withMembership(identityTwo, tenantTwo, async (run, role) => {
+      assert.equal(role, "member");
       const users = await run("SELECT count(*)::int AS count FROM app.users");
       const identities = await run(
         "SELECT count(*)::int AS count FROM app.identities",
       );
+      const memberships = await run(
+        "SELECT count(*)::int AS count FROM app.tenant_memberships",
+      );
       assert.equal(users.rows[0].count, 1);
       assert.equal(identities.rows[0].count, 1);
+      assert.equal(memberships.rows[0].count, 1);
     });
 
     await assert.rejects(
-      db.withTenant("not-a-uuid", async () => undefined),
-      /valid tenant UUID/,
+      db.withMembership(identityOne, tenantTwo, async () => undefined),
+      /Active organisation membership required/,
     );
 
-    console.log("DatabaseService transaction, rollback, pool reuse and RLS tests passed.");
+    await assert.rejects(
+      db.withMembership("not-a-uuid", tenantOne, async () => undefined),
+      /Valid identity and tenant UUIDs/,
+    );
+
+    console.log(
+      "DatabaseService membership resolution, RLS, rollback and pool reuse tests passed.",
+    );
   } finally {
     await db.onModuleDestroy();
   }
