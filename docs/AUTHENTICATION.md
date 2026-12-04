@@ -6,7 +6,7 @@ The API provides a provider-neutral, passwordless email verification flow:
 
 - `POST /api/auth/request-code` accepts an email address and creates a ten-minute, one-time challenge.
 - `POST /api/auth/verify` accepts the challenge ID, email address and eight-digit code. A successful verification creates or activates the global identity, ensures it owns a personal workspace, and issues an opaque refresh session.
-- `GET /api/auth/session` resolves the HttpOnly session cookie.
+- `GET /api/auth/session` resolves the HttpOnly session cookie.\n- `GET /api/auth/workspaces` returns only the active personal, team and client workspaces linked to that verified session.
 - `POST /api/auth/refresh` rotates the opaque refresh token.
 - `POST /api/auth/logout` revokes the current session.
 
