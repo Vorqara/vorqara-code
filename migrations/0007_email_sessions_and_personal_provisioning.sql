@@ -163,7 +163,7 @@ CREATE OR REPLACE FUNCTION app.list_identity_workspaces(
 LANGUAGE sql
 SECURITY DEFINER
 SET search_path = app, pg_temp
-AS $
+AS $$
     SELECT t.id, t.name, t.account_type, m.role
       FROM app.auth_sessions AS s
       JOIN app.identities AS i ON i.id = s.identity_id
@@ -178,7 +178,7 @@ AS $
        AND m.status = 'active'
        AND t.deleted_at IS NULL
      ORDER BY CASE WHEN t.account_type = 'personal' THEN 0 ELSE 1 END, t.name;
-$;
+$$;
 
 CREATE OR REPLACE FUNCTION app.rotate_auth_session(
     p_old_refresh_token_hash BYTEA,
