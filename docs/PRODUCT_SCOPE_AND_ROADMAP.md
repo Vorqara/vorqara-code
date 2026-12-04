@@ -21,6 +21,53 @@ The product must combine deterministic scanning with contextual security intelli
 - Security leaders who need organisation-wide visibility.
 - Growing businesses, fintechs, financial institutions and managed service providers.
 
+
+## 3A. Customer model: individual developers through enterprise
+
+Vorqara Code is a single multi-tenant SaaS product with self-serve and sales-assisted buying paths. Individual developers are first-class customers and do not need to belong to a company.
+
+### Account and workspace types
+
+- **Personal workspace:** created for an independent developer, freelancer, consultant or solo founder during self-serve signup. The developer is its owner and can connect repositories, run scans, manage findings and subscribe directly.
+- **Team workspace:** created by a customer or converted from a personal workspace through an explicit organisation-upgrade flow. It supports invitations, multiple memberships, shared projects, team roles and shared billing.
+- **Enterprise workspace:** a team workspace with negotiated commercial terms and optional advanced governance, SSO, audit exports, support and integration requirements.
+
+A global identity can own a personal workspace and hold memberships in several customer/team workspaces. A consultant can therefore keep their own projects separate from each client's workspace. Client source code, findings, credentials, billing and audit events must never cross workspace boundaries.
+
+### Subscription tiers (product packaging, not published prices)
+
+| Tier | Customer | Commercial model | Intended capability |
+|---|---|---|---|
+| Developer Free | Individual | Free | Limited private-repository and scan allowance; core security findings |
+| Developer Pro | Individual / consultant | Monthly or annual self-serve subscription | Higher usage, more private repositories, AI explanations and patch proposals |
+| Team | Small engineering teams | Per-workspace subscription with clear seat/usage allowance | Shared repositories, roles, collaboration, policies and team billing |
+| Business | Growing organisations | Subscription / sales-assisted | Higher limits, governance, audit exports and priority support |
+| Enterprise | Large organisations and regulated customers | Custom contract | Negotiated scale, SSO/SCIM where implemented, advanced audit and support options |
+
+Exact prices, currencies, trial length, quotas and payment-provider selection remain commercial decisions. Do not publish invented prices or treat the initial entitlement seed values as a final offer. The database seed values are provisional product-development defaults and must be reviewed before launch.
+
+### Self-serve onboarding and upgrade path
+
+1. Developer signs up with email verification and creates a personal workspace automatically.
+2. Developer connects GitHub through a least-privilege GitHub App installation and selects repositories.
+3. Developer runs an initial scan and receives real findings.
+4. Usage and plan limits are visible before a user hits a limit; never silently truncate scans or hide existing findings.
+5. Developer can subscribe monthly or annually, manage billing, update payment method and cancel without contacting sales.
+6. A consultant can create separate workspaces for their own work and client work. Client access is granted by explicit invitation; it is not inferred from repository ownership.
+7. When collaboration grows, the developer can create a team workspace, invite colleagues and explicitly transfer selected repositories/projects with an auditable ownership change. Do not silently convert or merge personal and client workspaces.
+
+### Subscription and entitlement principles
+
+- Billing is attached to a workspace, not to a global identity. Personal subscriptions are therefore directly owned by the developer's personal workspace.
+- Entitlements are enforced by the API and worker, not by hiding buttons in the frontend.
+- Plan definitions and prices are separate: a plan describes features/limits; a price describes currency, amount, billing interval and provider price reference.
+- Record usage by workspace and billing period. Use idempotent webhook processing and verify provider signatures before applying subscription changes.
+- Support free plans and paid monthly/annual subscriptions. A payment-provider adapter should isolate provider-specific behaviour; select the provider only after validating supported merchant country, settlement, tax, currencies and refund/dispute workflows for the company.
+- Gracefully handle failed payments, grace periods, cancellation and expiration. Never delete source repositories, scan history or findings because a subscription expires.
+- Preserve access to existing findings and exports after downgrade; enforce future scan/AI usage limits transparently.
+- Avoid per-seat charges for the individual Developer Pro tier. Team and enterprise pricing can use seats, repositories, usage or negotiated bundles, but must be transparent.
+- Keep a no-card free tier so independent developers can try the real product before paying.
+
 ## 3. Product capability map
 
 ### Repository and organisation management
