@@ -189,6 +189,7 @@ DECLARE
     first_hash BYTEA := digest('first-session-token-test', 'sha256');
     second_hash BYTEA := digest('second-session-token-test', 'sha256');
     resolved_identity UUID;
+    personal_workspace_count INTEGER;
     rotated_session UUID;
 BEGIN
     challenge_id := app.issue_auth_challenge(
@@ -223,15 +224,10 @@ BEGIN
       RAISE EXCEPTION 'Verified identity was not activated';
     END IF;
 
-    IF NOT EXISTS (
-      SELECT 1
-      FROM app.tenant_memberships m
-      JOIN app.tenants t ON t.id = m.tenant_id
-      WHERE m.identity_id = result_record.identity_id
-        AND m.role = 'owner'
-        AND m.status = 'active'
-        AND t.account_type = 'personal'
-    ) THEN
+    SELECT count(*) INTO personal_workspace_count
+      FROM app.list_identity_workspaces(first_hash)
+     WHERE account_type = 'personal' AND role = 'owner';
+    IF personal_workspace_count <> 1 THEN
       RAISE EXCEPTION 'Verified identity has no active personal workspace owner membership';
     END IF;
 
