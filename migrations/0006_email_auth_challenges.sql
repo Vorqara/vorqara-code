@@ -22,6 +22,9 @@ CREATE TABLE app.auth_challenges (
     CHECK (consumed_at IS NULL OR invalidated_at IS NULL)
 );
 
+ALTER TABLE app.auth_challenges ENABLE ROW LEVEL SECURITY;
+ALTER TABLE app.auth_challenges FORCE ROW LEVEL SECURITY;
+
 CREATE INDEX auth_challenges_email_created_idx
     ON app.auth_challenges (email, created_at DESC);
 
