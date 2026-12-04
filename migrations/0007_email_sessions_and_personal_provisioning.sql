@@ -5,6 +5,27 @@
 
 BEGIN;
 
+-- Authentication functions execute under a dedicated, non-login database
+-- principal. BYPASSRLS is necessary only for these tightly scoped functions
+-- to look up an identity before its ID is known and atomically provision it.
+-- The API runtime cannot SET ROLE to this principal.
+DO $
+BEGIN
+    IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'vorqara_auth_executor') THEN
+        CREATE ROLE vorqara_auth_executor NOLOGIN BYPASSRLS;
+    ELSE
+        ALTER ROLE vorqara_auth_executor NOLOGIN BYPASSRLS;
+    END IF;
+END
+$;
+
+GRANT USAGE, CREATE ON SCHEMA app TO vorqara_auth_executor;
+GRANT SELECT, INSERT, UPDATE ON app.auth_challenges TO vorqara_auth_executor;
+GRANT SELECT, INSERT, UPDATE ON app.identities, app.tenants,
+    app.tenant_memberships, app.auth_sessions TO vorqara_auth_executor;
+GRANT EXECUTE ON FUNCTION app.consume_auth_challenge(UUID, TEXT, TEXT, BYTEA)
+    TO vorqara_auth_executor;
+
 CREATE OR REPLACE FUNCTION app.complete_email_auth(
     p_challenge_id UUID,
     p_email TEXT,
@@ -220,5 +241,23 @@ GRANT EXECUTE ON FUNCTION app.complete_email_auth(UUID, TEXT, BYTEA, BYTEA, TIME
 GRANT EXECUTE ON FUNCTION app.resolve_auth_session(BYTEA) TO vorqara_app;
 GRANT EXECUTE ON FUNCTION app.rotate_auth_session(BYTEA, BYTEA, TIMESTAMPTZ) TO vorqara_app;
 GRANT EXECUTE ON FUNCTION app.revoke_auth_session(BYTEA) TO vorqara_app;
+
+-- Transfer SECURITY DEFINER ownership away from the migration superuser.
+-- The dedicated NOLOGIN executor has only the table privileges required by
+-- these routines; no application connection may authenticate as this role.
+ALTER FUNCTION app.issue_auth_challenge(TEXT, TEXT, BYTEA, BYTEA, TIMESTAMPTZ)
+    OWNER TO vorqara_auth_executor;
+ALTER FUNCTION app.consume_auth_challenge(UUID, TEXT, TEXT, BYTEA)
+    OWNER TO vorqara_auth_executor;
+ALTER FUNCTION app.invalidate_auth_challenge(UUID, TEXT)
+    OWNER TO vorqara_auth_executor;
+ALTER FUNCTION app.complete_email_auth(UUID, TEXT, BYTEA, BYTEA, TIMESTAMPTZ)
+    OWNER TO vorqara_auth_executor;
+ALTER FUNCTION app.resolve_auth_session(BYTEA)
+    OWNER TO vorqara_auth_executor;
+ALTER FUNCTION app.rotate_auth_session(BYTEA, BYTEA, TIMESTAMPTZ)
+    OWNER TO vorqara_auth_executor;
+ALTER FUNCTION app.revoke_auth_session(BYTEA)
+    OWNER TO vorqara_auth_executor;
 
 COMMIT;
