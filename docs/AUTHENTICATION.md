@@ -1,0 +1,47 @@
+# Vorqara Code authentication foundation
+
+## Current implementation
+
+The API provides a provider-neutral, passwordless email verification flow:
+
+- `POST /api/auth/request-code` accepts an email address and creates a ten-minute, one-time challenge.
+- `POST /api/auth/verify` accepts the challenge ID, email address and eight-digit code. A successful verification creates or activates the global identity, ensures it owns a personal workspace, and issues an opaque refresh session.
+- `GET /api/auth/session` resolves the HttpOnly session cookie.
+- `POST /api/auth/refresh` rotates the opaque refresh token.
+- `POST /api/auth/logout` revokes the current session.
+
+New and existing addresses use the same request path to avoid account enumeration. The database enforces a maximum of three challenges per email in fifteen minutes and ten per twenty-four hours. Each challenge permits at most five verification attempts. A successful challenge can be consumed only once.
+
+The API stores an HMAC-SHA256 digest of the email code and a SHA-256 digest of the opaque refresh token. Raw verification codes and refresh tokens are never stored in PostgreSQL. The refresh token is delivered only as a Secure (in production), HttpOnly, SameSite=Lax cookie scoped to `/api/auth`. Refresh-token reuse revokes all sessions for the affected identity.
+
+## Email delivery is intentionally not enabled yet
+
+The API uses an `AuthEmailSender` adapter. The current default implementation fails closed and does not log or expose verification codes. A transactional email provider must be selected and configured before a user can receive a code.
+
+Do not replace the default with console logging, return codes in API responses, or put codes in query strings. Provider credentials must be stored in the deployment secret manager. The provider adapter must use TLS, a verified sender identity, strict timeouts and non-sensitive error logging.
+
+## Required runtime configuration
+
+- `DATABASE_URL`: connection string for the restricted `vorqara_app` runtime role, not the migration owner or a superuser.
+- `AUTH_CHALLENGE_SECRET`: independent cryptographically random secret of at least 32 bytes. Generate with `openssl rand -base64 48`.
+- `API_ALLOWED_ORIGINS`: exact browser origins permitted to use credentialed API requests. Production startup already fails if this is missing.
+- `NODE_ENV=production`: enables Secure cookies.
+
+Never reuse the token-encryption key as the challenge HMAC secret. Never commit real secrets.
+
+## Database privilege boundary
+
+The migrations create `vorqara_auth_executor` as a NOLOGIN BYPASSRLS role. It owns only the narrowly scoped authentication SECURITY DEFINER routines and has the table privileges needed to create verified identities, provision personal workspaces and manage sessions. The API runtime role is not a member of this role and receives EXECUTE only on named functions. The migration principal must be authorized to create this role and transfer function ownership.
+
+The API runtime role must not own application tables, be a superuser, or have BYPASSRLS. Do not grant it membership in `vorqara_auth_executor`.
+
+## Not yet complete / release blockers
+
+- Transactional email provider selection and verified sender/domain configuration.
+- Automated tests for HTTP controller behaviour, cookie attributes, CSRF/origin enforcement and provider failures.
+- MFA and account recovery.
+- Trusted proxy configuration and IP/device-level abuse controls at the edge.
+- Session revocation management UI and identity/workspace selection.
+- Staging deployment and independent security review.
+
+This is an authentication foundation, not a production-ready identity system. Do not enable public signup until provider delivery, HTTP integration tests, rate limiting at the edge, MFA policy and staging acceptance are complete.
