@@ -84,13 +84,14 @@ BEGIN
             (resolved_identity, normalized_email, 'active', v_now, v_now, v_now);
         was_created := true;
     ELSE
-        IF identity_status <> 'active' THEN
+        IF identity_status = 'disabled' THEN
             RAISE EXCEPTION 'This account is unavailable'
                 USING ERRCODE = '28000';
         END IF;
 
         UPDATE app.identities
-           SET email_verified_at = COALESCE(email_verified_at, v_now),
+           SET status = 'active',
+               email_verified_at = COALESCE(email_verified_at, v_now),
                updated_at = v_now
          WHERE id = resolved_identity;
     END IF;
