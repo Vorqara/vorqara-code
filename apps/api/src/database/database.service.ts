@@ -119,6 +119,31 @@ export class DatabaseService implements OnModuleInit, OnModuleDestroy {
       : null;
   }
 
+  async listIdentityWorkspaces(
+    refreshTokenHash: Buffer,
+  ): Promise<Array<{
+    workspaceId: string;
+    workspaceName: string;
+    accountType: "personal" | "team" | "enterprise";
+    role: MembershipRole;
+  }>> {
+    const result = await this.pool.query<{
+      workspace_id: string;
+      workspace_name: string;
+      account_type: "personal" | "team" | "enterprise";
+      role: MembershipRole;
+    }>(
+      "SELECT * FROM app.list_identity_workspaces($1)",
+      [refreshTokenHash],
+    );
+    return result.rows.map((row) => ({
+      workspaceId: row.workspace_id,
+      workspaceName: row.workspace_name,
+      accountType: row.account_type,
+      role: row.role,
+    }));
+  }
+
   async rotateAuthSession(
     oldRefreshTokenHash: Buffer,
     newRefreshTokenHash: Buffer,
