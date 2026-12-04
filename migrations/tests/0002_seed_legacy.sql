@@ -1,4 +1,4 @@
--- Seed representative legacy records before 0002 runs.
+-- Seed representative legacy records before identity and relationship migrations.
 INSERT INTO app.tenants (id, name)
 VALUES
   ('10000000-0000-4000-8000-000000000001', 'Migration Test One'),
@@ -12,3 +12,12 @@ VALUES
   ('20000000-0000-4000-8000-000000000002',
    '10000000-0000-4000-8000-000000000002',
    'member@example.test', '$argon2id$test-hash-two', 'member');
+
+INSERT INTO app.repositories (id, tenant_id, name, remote_url)
+VALUES
+  ('30000000-0000-4000-8000-000000000001',
+   '10000000-0000-4000-8000-000000000001',
+   'tenant-one-repo', 'https://github.com/example/one'),
+  ('30000000-0000-4000-8000-000000000002',
+   '10000000-0000-4000-8000-000000000002',
+   'tenant-two-repo', 'https://github.com/example/two');
