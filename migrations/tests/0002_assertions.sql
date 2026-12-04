@@ -76,10 +76,29 @@ END
 $$;
 RESET ROLE;
 
-DO $$
+DO $
+DECLARE
+    plan_count INTEGER;
 BEGIN
+    SELECT count(*) INTO plan_count
+    FROM app.subscription_plans
+    WHERE id IN ('developer-free', 'developer-pro', 'team', 'business', 'enterprise');
+    IF plan_count <> 5 THEN
+      RAISE EXCEPTION 'Expected all five subscription plan definitions';
+    END IF;
+    IF NOT EXISTS (
+      SELECT 1 FROM app.subscription_plans
+      WHERE id = 'developer-pro'
+        AND account_type = 'personal'
+        AND billing_period = 'monthly'
+    ) THEN
+      RAISE EXCEPTION 'Independent developer monthly plan is missing';
+    END IF;
     IF NOT (SELECT relforcerowsecurity FROM pg_class WHERE oid = 'app.findings'::regclass) THEN
       RAISE EXCEPTION 'FORCE ROW LEVEL SECURITY is not enabled on findings';
     END IF;
+    IF NOT (SELECT relforcerowsecurity FROM pg_class WHERE oid = 'app.subscriptions'::regclass) THEN
+      RAISE EXCEPTION 'FORCE ROW LEVEL SECURITY is not enabled on subscriptions';
+    END IF;
 END
-$$;
+$;
