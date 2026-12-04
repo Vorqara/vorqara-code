@@ -143,7 +143,7 @@ $$;
 -- Restricted runtime role can issue and consume one-time challenges
 -- only through guarded functions; direct table access is denied.
 SET ROLE vorqara_app;
-DO $
+DO $$
 DECLARE
     challenge_id UUID;
     valid_code BYTEA := digest('test-only-code', 'sha256');
@@ -175,10 +175,10 @@ BEGIN
       WHEN insufficient_privilege THEN NULL;
     END;
 END
-$;
+$$;
 RESET ROLE;
 
-DO $
+DO $$
 DECLARE
     plan_count INTEGER;
     subscription_count INTEGER;
