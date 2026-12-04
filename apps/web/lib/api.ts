@@ -1,25 +1,40 @@
 const API_BASE_URL = process.env.NEXT_PUBLIC_API_BASE_URL ?? "";
 
-type ApiError = { message: string };
+export class ApiRequestError extends Error {
+  constructor(message: string, public readonly status: number) {
+    super(message);
+    this.name = "ApiRequestError";
+  }
+}
 
-export async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> {
+export async function apiFetch<T>(
+  path: string,
+  init?: RequestInit,
+): Promise<T> {
+  const headers = new Headers(init?.headers);
+  if (init?.body && !headers.has("Content-Type")) {
+    headers.set("Content-Type", "application/json");
+  }
+
   const res = await fetch(`${API_BASE_URL}${path}`, {
     ...init,
-    headers: {
-      "Content-Type": "application/json",
-      ...(init?.headers ?? {}),
-    },
+    headers,
+    credentials: "include",
+    cache: "no-store",
   });
+
   if (!res.ok) {
-    let body: ApiError = { message: `Request failed with status ${res.status}` };
+    let message = `Request failed with status ${res.status}`;
     try {
-      const parsed = (await res.json()) as ApiError;
-      if (parsed && typeof parsed.message === "string") body = parsed;
+      const parsed = (await res.json()) as { message?: unknown };
+      if (typeof parsed?.message === "string") message = parsed.message;
     } catch {
-      // keep default message
+      // Keep the status-based fallback for empty or non-JSON responses.
     }
-    throw new Error(body.message);
+    throw new ApiRequestError(message, res.status);
   }
+
+  if (res.status === 204) return undefined as T;
   return (await res.json()) as T;
 }
 
@@ -27,4 +42,15 @@ export type ApiHealth = {
   status: string;
   service: string;
   database: "connected" | "unavailable";
+};
+
+export type AuthSession =
+  | { authenticated: false }
+  | { authenticated: true; identityId: string; expiresAt: string };
+
+export type Workspace = {
+  workspaceId: string;
+  workspaceName: string;
+  accountType: "personal" | "team" | "enterprise";
+  role: "owner" | "admin" | "member" | "viewer";
 };
