@@ -140,7 +140,45 @@ BEGIN
 END
 $$;
 
-DO $$
+-- Restricted runtime role can issue and consume one-time challenges
+-- only through guarded functions; direct table access is denied.
+SET ROLE vorqara_app;
+DO $
+DECLARE
+    challenge_id UUID;
+    valid_code BYTEA := digest('test-only-code', 'sha256');
+    invalid_code BYTEA := digest('wrong-code', 'sha256');
+BEGIN
+    challenge_id := app.issue_auth_challenge(
+      'solo-developer@example.test', 'signup', valid_code, NULL,
+      now() + interval '5 minutes'
+    );
+    IF app.consume_auth_challenge(
+      challenge_id, 'solo-developer@example.test', 'signup', invalid_code
+    ) THEN
+      RAISE EXCEPTION 'An incorrect authentication code was accepted';
+    END IF;
+    IF NOT app.consume_auth_challenge(
+      challenge_id, 'solo-developer@example.test', 'signup', valid_code
+    ) THEN
+      RAISE EXCEPTION 'A valid authentication code was rejected';
+    END IF;
+    IF app.consume_auth_challenge(
+      challenge_id, 'solo-developer@example.test', 'signup', valid_code
+    ) THEN
+      RAISE EXCEPTION 'A consumed authentication challenge was reused';
+    END IF;
+    BEGIN
+      PERFORM 1 FROM app.auth_challenges;
+      RAISE EXCEPTION 'Application role unexpectedly read auth challenge table';
+    EXCEPTION
+      WHEN insufficient_privilege THEN NULL;
+    END;
+END
+$;
+RESET ROLE;
+
+DO $
 DECLARE
     plan_count INTEGER;
     subscription_count INTEGER;
