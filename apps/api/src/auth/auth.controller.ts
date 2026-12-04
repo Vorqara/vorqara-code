@@ -68,13 +68,14 @@ export class AuthController {
   @HttpCode(202)
   async requestCode(
     @Body() body: Record<string, unknown>,
-  ): Promise<{ message: string }> {
+  ): Promise<{ message: string; challengeId: string }> {
     if (typeof body?.email !== "string") {
       throw new BadRequestException("A valid email address is required");
     }
-    await this.auth.requestCode(body.email);
+    const challengeId = await this.auth.requestCode(body.email);
     return {
       message: "If this address can be used, a verification code will be sent.",
+      challengeId,
     };
   }
 
