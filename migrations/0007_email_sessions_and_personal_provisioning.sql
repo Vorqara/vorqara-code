@@ -19,7 +19,7 @@ BEGIN
 END
 $role$;
 
-GRANT USAGE, CREATE ON SCHEMA app TO vorqara_auth_executor;
+GRANT USAGE ON SCHEMA app TO vorqara_auth_executor;
 GRANT SELECT, INSERT, UPDATE ON app.auth_challenges TO vorqara_auth_executor;
 GRANT SELECT, INSERT, UPDATE ON app.identities, app.tenants,
     app.tenant_memberships, app.auth_sessions TO vorqara_auth_executor;
