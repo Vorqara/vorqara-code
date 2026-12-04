@@ -292,6 +292,13 @@ BEGIN
       RAISE EXCEPTION 'API runtime role must not directly read authentication challenges';
     END IF;
 
+    IF NOT (
+      SELECT relrowsecurity AND relforcerowsecurity
+      FROM pg_class WHERE oid = 'app.auth_challenges'::regclass
+    ) THEN
+      RAISE EXCEPTION 'Authentication challenges must have forced row-level security';
+    END IF;
+
     SELECT r.rolname INTO function_owner
       FROM pg_proc p
       JOIN pg_roles r ON r.oid = p.proowner
