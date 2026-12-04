@@ -44,7 +44,7 @@ export class AuthService {
     return createHash("sha256").update(token, "utf8").digest();
   }
 
-  async requestCode(emailInput: string): Promise<void> {
+  async requestCode(emailInput: string): Promise<string> {
     const email = emailInput.trim().toLowerCase();
     if (
       email.length > 320 ||
@@ -56,13 +56,26 @@ export class AuthService {
     // Always use the same flow for existing and new accounts to avoid
     // disclosing whether an email address is registered.
     const code = randomInt(0, 100_000_000).toString().padStart(8, "0");
-    const challengeId = await this.db.issueAuthChallenge(
-      email,
-      "login",
-      this.codeDigest(email, code),
-      null,
-      new Date(Date.now() + CHALLENGE_TTL_MS),
-    );
+    let challengeId: string;
+    try {
+      challengeId = await this.db.issueAuthChallenge(
+        email,
+        "login",
+        this.codeDigest(email, code),
+        null,
+        new Date(Date.now() + CHALLENGE_TTL_MS),
+      );
+    } catch (error) {
+      const code =
+        typeof error === "object" && error !== null && "code" in error
+          ? String((error as { code?: unknown }).code)
+          : "";
+      if (code === "P0001") {
+        const { TooManyRequestsException } = await import("@nestjs/common");
+        throw new TooManyRequestsException("Too many verification attempts. Try again later.");
+      }
+      throw error;
+    }
 
     try {
       await this.emailSender.sendVerificationCode({
@@ -70,6 +83,7 @@ export class AuthService {
         code,
         expiresInMinutes: 10,
       });
+      return challengeId;
     } catch (error) {
       await this.db.invalidateAuthChallenge(challengeId, email);
       throw error;
@@ -82,6 +96,13 @@ export class AuthService {
     code: string;
   }): Promise<{ identityId: string; refreshToken: string }> {
     const email = input.email.trim().toLowerCase();
+    if (
+      email.length > 320 ||
+      !/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email) ||
+      !/^\\d{8}$/.test(input.code)
+    ) {
+      throw new UnauthorizedException("The verification code is invalid or expired");
+    }
     const refreshToken = randomBytes(32).toString("base64url");
 
     try {
