@@ -88,12 +88,13 @@ export class DatabaseService implements OnModuleInit, OnModuleDestroy {
           "AND m.status = 'active' AND i.status = 'active' LIMIT 1",
         [identityId, tenantId],
       );
-      if (membership.rowCount !== 1) {
+      const resolvedRole = membership.rows[0]?.role;
+      if (membership.rowCount !== 1 || !resolvedRole) {
         throw new ForbiddenException("Active organisation membership required");
       }
       const run: TenantQuery = (sql, params) =>
         client.query(sql, params as unknown[]);
-      const result = await fn(run, membership.rows[0].role);
+      const result = await fn(run, resolvedRole);
       await client.query("COMMIT");
       return result;
     } catch (error) {
