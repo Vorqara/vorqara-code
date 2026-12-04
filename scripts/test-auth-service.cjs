@@ -139,3 +139,33 @@ test("verification rejects an untrusted origin", async () => {
     (error) => error.status === 401,
   );
 });
+
+test("email issuance maps database rate limits to HTTP 429", async () => {
+  const h = createHarness();
+  h.db.issueAuthChallenge = async () => {
+    const error = new Error("rate limited");
+    error.code = "P0001";
+    throw error;
+  };
+  await assert.rejects(
+    () => h.service.requestCode("developer@example.com"),
+    (error) => error.status === 429,
+  );
+});
+
+test("invalid or expired verification challenges map to HTTP 401", async () => {
+  const h = createHarness();
+  h.db.completeEmailAuth = async () => {
+    const error = new Error("invalid challenge");
+    error.code = "28000";
+    throw error;
+  };
+  await assert.rejects(
+    () => h.service.verifyCode({
+      challengeId: "123e4567-e89b-42d3-a456-426614174000",
+      email: "developer@example.com",
+      code: "00420819",
+    }),
+    (error) => error.status === 401,
+  );
+});
