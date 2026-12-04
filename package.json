@@ -21,7 +21,8 @@
     "start:api": "npm run start --workspace @vorqara/api",
     "start:web": "npm run start --workspace @vorqara/web",
     "typecheck": "npm run build:shared && npm run typecheck --workspaces --if-present",
-    "test:migrations": "bash scripts/test-migrations.sh"
+    "test:migrations": "bash scripts/test-migrations.sh",
+    "test:database": "bash scripts/test-migrations.sh && node scripts/test-database-service.cjs"
   },
   "overrides": {
     "postcss": "^8.5.23",
