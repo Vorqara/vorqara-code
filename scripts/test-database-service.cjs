@@ -1,8 +1,10 @@
 const assert = require("node:assert/strict");
 
-if (process.env.APP_DATABASE_URL) {
-  process.env.DATABASE_URL = process.env.APP_DATABASE_URL;
-}
+assert.ok(
+  process.env.APP_DATABASE_URL,
+  "APP_DATABASE_URL must use the restricted non-owner test role",
+);
+process.env.DATABASE_URL = process.env.APP_DATABASE_URL;
 const { DatabaseService } = require("../apps/api/dist/database/database.service");
 
 const tenantOne = "10000000-0000-4000-8000-000000000001";
