@@ -28,23 +28,11 @@ CREATE TABLE app.subscription_plans (
     updated_at      TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
--- Prices are intentionally not seeded: commercial pricing and currencies
--- require a product decision and a payment provider implementation.
-INSERT INTO app.subscription_plans
-    (id, display_name, account_type, billing_period, entitlements)
-VALUES
-    ('developer-free', 'Developer Free', 'personal', 'free',
-     '{"private_repositories":1,"monthly_scans":10,"team_members":1,"ai_assistance":false,"ai_patch_proposals":false}'::jsonb),
-    ('developer-pro', 'Developer Pro', 'personal', 'monthly',
-     '{"private_repositories":10,"monthly_scans":200,"team_members":1,"ai_assistance":true,"ai_patch_proposals":true}'::jsonb),
-    ('team', 'Team', 'team', 'monthly',
-     '{"private_repositories":25,"monthly_scans":1000,"team_members":10,"ai_assistance":true,"ai_patch_proposals":true}'::jsonb),
-    ('business', 'Business', 'enterprise', 'monthly',
-     '{"private_repositories":100,"monthly_scans":5000,"team_members":50,"ai_assistance":true,"ai_patch_proposals":true,"audit_exports":true}'::jsonb),
-    ('enterprise', 'Enterprise', 'enterprise', 'custom',
-     '{"private_repositories":-1,"monthly_scans":-1,"team_members":-1,"ai_assistance":true,"ai_patch_proposals":true,"audit_exports":true,"sso":true,"priority_support":true}'::jsonb);
-
-CREATE TABLE app.subscriptions (
+-- Commercial plan names, entitlements, quotas and prices are intentionally
+-- not seeded. Define them only after scanner/AI infrastructure costs and
+-- launch packaging are measured. Subscription and usage tables are schema
+-- foundations only; no billing behaviour is enabled by this migration.
+CREATE TABLE app.subscriptions(
     id                      UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     tenant_id               UUID NOT NULL REFERENCES app.tenants(id) ON DELETE RESTRICT,
     plan_id                 TEXT NOT NULL REFERENCES app.subscription_plans(id) ON DELETE RESTRICT,
