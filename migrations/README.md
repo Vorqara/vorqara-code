@@ -11,7 +11,7 @@ and staging validation are complete.
 2. `0002_identity_memberships_and_sessions.sql` — global identities, organisation memberships, invitation records and hashed refresh-session storage. Legacy IDs are preserved; existing email addresses are not automatically verified.
 3. `0003_tenant_relationships_and_rls_hardening.sql` — tenant-consistent composite relationships, explicit RLS write checks and forced RLS.
 4. `0004_personal_workspaces_and_billing.sql` — personal/team/enterprise workspace classification and subscription/usage schema. It deliberately creates no commercial plans, prices, quotas or customer subscriptions.
-5. `0005_workspace_owner_invariants.sql` — rejects ownerless workspaces and requires at least one active owner at transaction commit. It preflights existing tenants and fails rather than silently assigning an owner.
+5. `0005_workspace_owner_invariants.sql` — rejects ownerless workspaces and requires at least one active owner at transaction commit. It preflights existing tenants and fails rather than silently assigning an owner.\n6. `0006_email_auth_challenges.sql` — short-lived, one-time email challenge storage with HMAC digest inputs, attempt limits, issuance rate limits, one-time consumption and function-only access for the runtime role.
 
 ## Disposable database verification
 
@@ -40,7 +40,7 @@ application login.
   proof of access.
 - The API runtime role must not own tenant tables and must not have
   `BYPASSRLS`.
-- The runtime role is distinct from the migration owner.
+- The runtime role is distinct from the migration owner.\n- Authentication challenge records are inaccessible directly to the runtime role; narrowly scoped database functions mediate issue, consume and invalidation operations. The API must generate HMAC-SHA256 digests using a dedicated secret, keep raw codes transient, deliver them through a configured provider, and apply additional IP/device abuse controls.
 - Workspace creation must insert the tenant and its first active owner
   membership in one transaction.
 - Audit records are retained according to an explicit policy and are not
