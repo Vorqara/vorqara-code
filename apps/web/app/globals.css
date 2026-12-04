@@ -56,13 +56,13 @@ a { color: inherit; text-decoration: none; }
 .wordmark {
   display: inline-flex;
   align-items: center;
-  gap: 11px;
+  gap: 10px;
   color: #f1f6ff;
-  font-size: 14px;
-  font-weight: 750;
-  letter-spacing: 0.12em;
 }
-.wordmark strong { color: #82b5ff; font-weight: 800; }
+.wordmark img { display: block; width: 38px; height: 38px; flex: 0 0 auto; }
+.wordmark-type { display: flex; flex-direction: column; align-items: flex-start; line-height: 1; }
+.wordmark-name { color: #edf3fc; font-size: 15px; font-weight: 800; letter-spacing: 0.13em; }
+.wordmark-product { margin-top: 5px; color: #08a6c5; font-size: 10px; font-weight: 800; letter-spacing: 0.38em; padding-left: 2px; }
 .topbar-caption { color: #7f91aa; font-size: 12px; letter-spacing: 0.04em; }
 
 .auth-main {
@@ -234,6 +234,9 @@ a { color: inherit; text-decoration: none; }
 }
 @media (max-width: 560px) {
   .auth-topbar { height: 65px; }
+  .wordmark img { width: 34px; height: 34px; }
+  .wordmark-name { font-size: 13px; }
+  .wordmark-product { font-size: 9px; }
   .topbar-caption { display: none; }
   .auth-main { padding: 42px 20px 56px; gap: 34px; }
   .auth-intro h1 { font-size: 38px; }
