@@ -23,11 +23,22 @@ Configure `NEXT_PUBLIC_API_BASE_URL` to the API origin (local example: `http://l
 
 The current workspace page is an account/workspace overview only. It does not yet select a server-side active workspace or expose repository, scan, finding or policy workflows.
 
-## Email delivery is intentionally not enabled yet
+## Transactional email delivery (Resend)
 
-The API uses an `AuthEmailSender` adapter. The current default implementation fails closed and does not log or expose verification codes. A transactional email provider must be selected and configured before a user can receive a code.
+The API uses the provider-neutral `AuthEmailSender` interface. The initial production adapter is `ResendAuthEmailSender`, which calls the Resend HTTPS API directly (no provider SDK dependency).
 
-Do not replace the default with console logging, return codes in API responses, or put codes in query strings. Provider credentials must be stored in the deployment secret manager. The provider adapter must use TLS, a verified sender identity, strict timeouts and non-sensitive error logging.
+Required server-side environment variables:
+
+- `RESEND_API_KEY`: restricted Resend sending key for the verified `notify.code.vorqara.com` domain.
+- `RESEND_FROM_EMAIL`: verified sender, initially `Vorqara Code <auth@notify.code.vorqara.com>`.
+
+Resend domain settings agreed for the initial setup: sending enabled, receiving disabled, open tracking disabled and click tracking disabled. The sending domain is isolated from the root company mail domain.
+
+The adapter uses HTTPS, an eight-second request timeout, a plain-text and HTML message, and generic client-facing failures. It never logs verification codes, exposes provider response bodies, or returns provider credentials to clients. If delivery fails, the auth service invalidates the newly issued challenge. The provider can be replaced without changing the authentication service.
+
+Do not replace this adapter with console logging, return codes in API responses, or put codes in query strings. Store provider credentials only in the deployment secret manager. Keep `RESEND_API_KEY` server-side; never prefix it with `NEXT_PUBLIC_`.
+
+Email delivery still requires a restricted API key, production runtime secret configuration and an end-to-end test to a real inbox before OTP authentication can be considered operational.
 
 ## Required runtime configuration
 
