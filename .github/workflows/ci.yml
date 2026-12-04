@@ -63,6 +63,7 @@ jobs:
           --health-retries 10
     env:
       DATABASE_URL: postgresql://postgres:postgres@localhost:5432/vorqara_test
+      APP_DATABASE_URL: postgresql://vorqara_test_login:ci-only-test-password@localhost:5432/vorqara_test
 
     steps:
       - name: Check out repository
