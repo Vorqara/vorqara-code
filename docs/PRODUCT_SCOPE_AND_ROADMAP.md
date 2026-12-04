@@ -44,7 +44,7 @@ A global identity can own a personal workspace and hold memberships in several c
 | Business | Growing organisations | Subscription / sales-assisted | Higher limits, governance, audit exports and priority support |
 | Enterprise | Large organisations and regulated customers | Custom contract | Negotiated scale, SSO/SCIM where implemented, advanced audit and support options |
 
-Exact prices, currencies, trial length, quotas and payment-provider selection remain commercial decisions. Do not publish invented prices or treat the initial entitlement seed values as a final offer. The database seed values are provisional product-development defaults and must be reviewed before launch.
+Exact prices, currencies, trial length, quotas and payment-provider selection remain commercial decisions for the launch-readiness stage. Do not publish invented prices or hard-code unvalidated limits. The current database migration creates subscription and usage-record structures only; it intentionally seeds no plans, prices or entitlements.
 
 ### Self-serve onboarding and upgrade path
 
