@@ -43,6 +43,9 @@ jobs:
       - name: Build all workspaces
         run: npm run build
 
+      - name: Test email authentication service and cookie controls
+        run: npm run test:auth
+
   database-migrations:
     name: PostgreSQL migration and tenant isolation tests
     runs-on: ubuntu-latest
