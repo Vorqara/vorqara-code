@@ -8,6 +8,7 @@ process.env.NODE_ENV = "test";
 
 const { AuthService } = require("../apps/api/dist/auth/auth.service.js");
 const { AuthController } = require("../apps/api/dist/auth/auth.controller.js");
+const { ResendAuthEmailSender } = require("../apps/api/dist/auth/resend-auth-email.sender.js");
 
 function createHarness(senderOverride) {
   const calls = {};
@@ -186,4 +187,81 @@ test("workspace listing is bound to the verified refresh session", async () => {
   assert.equal(workspaces.length, 1);
   assert.equal(workspaces[0].accountType, "personal");
   assert.equal(workspaces[0].role, "owner");
+});
+
+
+test("Resend sender posts a transactional OTP without exposing provider data", async () => {
+  const previousKey = process.env.RESEND_API_KEY;
+  const previousFrom = process.env.RESEND_FROM_EMAIL;
+  const previousFetch = global.fetch;
+  let request;
+  process.env.RESEND_API_KEY = "re_test_key";
+  process.env.RESEND_FROM_EMAIL = "Vorqara Code <auth@notify.code.vorqara.com>";
+  global.fetch = async (url, options) => {
+    request = { url, options };
+    return { ok: true, status: 200 };
+  };
+  try {
+    const sender = new ResendAuthEmailSender();
+    await sender.sendVerificationCode({
+      to: "developer@example.com",
+      code: "00420819",
+      expiresInMinutes: 10,
+    });
+    assert.equal(request.url, "https://api.resend.com/emails");
+    assert.equal(request.options.method, "POST");
+    assert.equal(request.options.headers.Authorization, "Bearer re_test_key");
+    const body = JSON.parse(request.options.body);
+    assert.deepEqual(body.to, ["developer@example.com"]);
+    assert.equal(body.from, "Vorqara Code <auth@notify.code.vorqara.com>");
+    assert.match(body.text, /00420819/);
+    assert.match(body.html, /00420819/);
+    assert.match(body.text, /10 minutes/);
+  } finally {
+    global.fetch = previousFetch;
+    if (previousKey === undefined) delete process.env.RESEND_API_KEY;
+    else process.env.RESEND_API_KEY = previousKey;
+    if (previousFrom === undefined) delete process.env.RESEND_FROM_EMAIL;
+    else process.env.RESEND_FROM_EMAIL = previousFrom;
+  }
+});
+
+test("Resend sender fails closed without credentials and hides provider errors", async () => {
+  const previousKey = process.env.RESEND_API_KEY;
+  const previousFrom = process.env.RESEND_FROM_EMAIL;
+  const previousFetch = global.fetch;
+  delete process.env.RESEND_API_KEY;
+  process.env.RESEND_FROM_EMAIL = "Vorqara Code <auth@notify.code.vorqara.com>";
+  let fetchCalled = false;
+  global.fetch = async () => {
+    fetchCalled = true;
+    return { ok: false, status: 401, text: async () => "sensitive provider response" };
+  };
+  try {
+    const sender = new ResendAuthEmailSender();
+    await assert.rejects(
+      () => sender.sendVerificationCode({
+        to: "developer@example.com",
+        code: "00420819",
+        expiresInMinutes: 10,
+      }),
+      (error) => error.status === 503,
+    );
+    assert.equal(fetchCalled, false);
+    process.env.RESEND_API_KEY = "re_test_key";
+    await assert.rejects(
+      () => sender.sendVerificationCode({
+        to: "developer@example.com",
+        code: "00420819",
+        expiresInMinutes: 10,
+      }),
+      (error) => error.status === 503 && !String(error.message).includes("sensitive"),
+    );
+  } finally {
+    global.fetch = previousFetch;
+    if (previousKey === undefined) delete process.env.RESEND_API_KEY;
+    else process.env.RESEND_API_KEY = previousKey;
+    if (previousFrom === undefined) delete process.env.RESEND_FROM_EMAIL;
+    else process.env.RESEND_FROM_EMAIL = previousFrom;
+  }
 });
