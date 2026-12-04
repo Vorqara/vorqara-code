@@ -32,14 +32,14 @@ Never reuse the token-encryption key as the challenge HMAC secret. Never commit 
 
 ## Database privilege boundary
 
-The migrations create `vorqara_auth_executor` as a NOLOGIN BYPASSRLS role. It owns only the narrowly scoped authentication SECURITY DEFINER routines and has the table privileges needed to create verified identities, provision personal workspaces and manage sessions. The API runtime role is not a member of this role and receives EXECUTE only on named functions. The migration principal must be authorized to create this role and transfer function ownership.
+The migrations create `vorqara_auth_executor` as a NOLOGIN BYPASSRLS role. It owns only the narrowly scoped authentication SECURITY DEFINER routines, has USAGE (not CREATE) on the application schema, and has the table privileges needed to create verified identities, provision personal workspaces and manage sessions. The API runtime role is not a member of this role and receives EXECUTE only on named functions. The migration principal must be authorized to create this role and transfer function ownership.
 
 The API runtime role must not own application tables, be a superuser, or have BYPASSRLS. Do not grant it membership in `vorqara_auth_executor`.
 
 ## Not yet complete / release blockers
 
 - Transactional email provider selection and verified sender/domain configuration.
-- Automated tests for HTTP controller behaviour, cookie attributes, CSRF/origin enforcement and provider failures.
+- End-to-end HTTP tests against PostgreSQL, including full cookie lifecycle and provider delivery; current unit tests cover service logic and controller cookie/origin behaviour.
 - MFA and account recovery.
 - Trusted proxy configuration and IP/device-level abuse controls at the edge.
 - Session revocation management UI and identity/workspace selection.
