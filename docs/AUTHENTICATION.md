@@ -15,6 +15,14 @@ New and existing addresses use the same request path to avoid account enumeratio
 
 The API stores an HMAC-SHA256 digest of the email code and a SHA-256 digest of the opaque refresh token. Raw verification codes and refresh tokens are never stored in PostgreSQL. The refresh token is delivered only as a Secure (in production), HttpOnly, SameSite=Lax cookie scoped to `/api/auth`. Refresh-token reuse revokes all sessions for the affected identity.
 
+## Browser integration
+
+The web app now contains the passwordless email-code flow and an authenticated workspace overview. It sends credentialed requests to the API and relies on the host-only HttpOnly session cookie; it does not read or store refresh tokens in browser JavaScript.
+
+Configure `NEXT_PUBLIC_API_BASE_URL` to the API origin (local example: `http://localhost:4000`; planned production origin: `https://api.code.vorqara.com`). Configure the API's `API_ALLOWED_ORIGINS` with the exact web origin (local example: `http://localhost:3000`; planned production origin: `https://code.vorqara.com`). These production hostnames are deployment targets, not claims that DNS or infrastructure is already provisioned.
+
+The current workspace page is an account/workspace overview only. It does not yet select a server-side active workspace or expose repository, scan, finding or policy workflows.
+
 ## Email delivery is intentionally not enabled yet
 
 The API uses an `AuthEmailSender` adapter. The current default implementation fails closed and does not log or expose verification codes. A transactional email provider must be selected and configured before a user can receive a code.
