@@ -99,8 +99,8 @@ export class AuthService {
     const email = input.email.trim().toLowerCase();
     if (
       email.length > 320 ||
-      !/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email) ||
-      !/^\\d{8}$/.test(input.code)
+      !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) ||
+      !/^\d{8}$/.test(input.code)
     ) {
       throw new UnauthorizedException("The verification code is invalid or expired");
     }
