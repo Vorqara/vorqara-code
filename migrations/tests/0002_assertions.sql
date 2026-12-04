@@ -272,7 +272,7 @@ RESET ROLE;
 
 -- The BYPASSRLS authentication executor is a non-login, narrowly
 -- privileged function owner and is not assumable by the API runtime.
-DO $
+DO $auth$
 DECLARE
     can_login BOOLEAN;
     bypass_rls BOOLEAN;
@@ -308,9 +308,9 @@ BEGIN
       RAISE EXCEPTION 'API runtime role cannot execute email authentication completion';
     END IF;
 END
-$;
+$auth$;
 
-DO $
+DO $plan$
 DECLARE
     plan_count INTEGER;
     subscription_count INTEGER;
@@ -330,4 +330,4 @@ BEGIN
       RAISE EXCEPTION 'FORCE ROW LEVEL SECURITY is not enabled on subscriptions';
     END IF;
 END
-$$;
+$plan$;
