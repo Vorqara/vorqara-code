@@ -36,7 +36,7 @@ async function main() {
     );
 
     await db.withMembership(identityTwo, tenantTwo, async (run, role) => {
-      assert.equal(role, "member");
+      assert.equal(role, "owner");
       const users = await run("SELECT count(*)::int AS count FROM app.users");
       const identities = await run(
         "SELECT count(*)::int AS count FROM app.identities",
