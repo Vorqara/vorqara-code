@@ -144,7 +144,9 @@ export class AuthController {
       setSessionCookie(response, nextToken);
       return { authenticated: true };
     } catch (error) {
-      clearSessionCookie(response);
+      if (error instanceof UnauthorizedException) {
+        clearSessionCookie(response);
+      }
       throw error;
     }
   }
