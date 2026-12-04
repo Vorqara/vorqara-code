@@ -72,7 +72,9 @@ export class AuthController {
   @HttpCode(202)
   async requestCode(
     @Body() body: Record<string, unknown>,
+    @Req() request: Request,
   ): Promise<{ message: string; challengeId: string }> {
+    assertTrustedOrigin(request);
     if (typeof body?.email !== "string") {
       throw new BadRequestException("A valid email address is required");
     }
