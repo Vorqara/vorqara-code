@@ -3,7 +3,6 @@ import { AuthController } from "./auth.controller";
 import { AuthService } from "./auth.service";
 import {
   AUTH_EMAIL_SENDER,
-  UnconfiguredAuthEmailSender,
 } from "./auth-email.sender";
 
 @Module({
@@ -12,7 +11,7 @@ import {
     AuthService,
     {
       provide: AUTH_EMAIL_SENDER,
-      useClass: UnconfiguredAuthEmailSender,
+      useClass: ResendAuthEmailSender,
     },
   ],
   exports: [AuthService],
