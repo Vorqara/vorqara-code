@@ -51,9 +51,10 @@ DECLARE
     challenge_id UUID;
     v_now TIMESTAMPTZ := clock_timestamp();
 BEGIN
-    IF normalized_email = '' OR length(normalized_email) > 320
+    IF normalized_email IS NULL OR normalized_email = '' OR length(normalized_email) > 320
        OR position('@' IN normalized_email) < 2
-       OR p_purpose NOT IN ('signup', 'login')
+       OR p_purpose IS NULL OR p_purpose NOT IN ('signup', 'login')
+       OR p_expires_at IS NULL
        OR p_code_hash IS NULL OR octet_length(p_code_hash) <> 32
        OR (p_requester_hash IS NOT NULL AND octet_length(p_requester_hash) <> 32)
        OR p_expires_at <= v_now
@@ -109,6 +110,11 @@ BEGIN
       FROM app.auth_challenges
      WHERE id = p_challenge_id
      FOR UPDATE;
+
+    IF p_challenge_id IS NULL OR p_email IS NULL
+       OR p_purpose IS NULL OR p_purpose NOT IN ('signup', 'login') THEN
+        RETURN FALSE;
+    END IF;
 
     IF NOT FOUND
        OR challenge.email <> lower(btrim(p_email))
