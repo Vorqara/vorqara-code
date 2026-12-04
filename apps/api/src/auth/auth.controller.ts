@@ -132,7 +132,6 @@ export class AuthController {
   }
 
   @Header("Cache-Control", "no-store")
-  @Header("Cache-Control", "no-store")
   @Get("workspaces")
   async getWorkspaces(@Req() request: Request): Promise<Array<{
     workspaceId: string;
@@ -145,6 +144,7 @@ export class AuthController {
     return this.auth.listWorkspaces(token);
   }
 
+  @Header("Cache-Control", "no-store")
   @Post("refresh")
   @HttpCode(200)
   async refresh(
