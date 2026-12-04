@@ -178,7 +178,99 @@ END
 $$;
 RESET ROLE;
 
-DO $$
+-- Verified email completion creates an identity and isolated personal
+-- workspace, then issues and rotates opaque sessions. Reuse of an old
+-- rotated refresh token revokes the identity's active sessions.
+SET ROLE vorqara_app;
+DO $
+DECLARE
+    challenge_id UUID;
+    result_record RECORD;
+    first_hash BYTEA := digest('first-session-token-test', 'sha256');
+    second_hash BYTEA := digest('second-session-token-test', 'sha256');
+    resolved_identity UUID;
+    rotated_session UUID;
+BEGIN
+    challenge_id := app.issue_auth_challenge(
+      'new-user@example.test', 'login',
+      digest('email-code-test', 'sha256'), NULL,
+      now() + interval '5 minutes'
+    );
+
+    SELECT * INTO result_record
+      FROM app.complete_email_auth(
+        challenge_id,
+        'new-user@example.test',
+        digest('email-code-test', 'sha256'),
+        first_hash,
+        now() + interval '30 days'
+      );
+
+    IF result_record.identity_id IS NULL
+       OR result_record.session_id IS NULL
+       OR result_record.created_identity IS NOT TRUE THEN
+      RAISE EXCEPTION 'Verified email signup did not create identity and session';
+    END IF;
+
+    PERFORM set_config('app.current_identity_id', result_record.identity_id::text, true);
+
+    IF NOT EXISTS (
+      SELECT 1 FROM app.identities
+      WHERE id = result_record.identity_id
+        AND email_verified_at IS NOT NULL
+        AND status = 'active'
+    ) THEN
+      RAISE EXCEPTION 'Verified identity was not activated';
+    END IF;
+
+    IF NOT EXISTS (
+      SELECT 1
+      FROM app.tenant_memberships m
+      JOIN app.tenants t ON t.id = m.tenant_id
+      WHERE m.identity_id = result_record.identity_id
+        AND m.role = 'owner'
+        AND m.status = 'active'
+        AND t.account_type = 'personal'
+    ) THEN
+      RAISE EXCEPTION 'Verified identity has no active personal workspace owner membership';
+    END IF;
+
+    SELECT s.identity_id INTO resolved_identity
+      FROM app.resolve_auth_session(first_hash) s;
+    IF resolved_identity IS DISTINCT FROM result_record.identity_id THEN
+      RAISE EXCEPTION 'New session could not be resolved';
+    END IF;
+
+    rotated_session := app.rotate_auth_session(
+      first_hash, second_hash, now() + interval '30 days'
+    );
+    IF rotated_session IS NULL THEN
+      RAISE EXCEPTION 'Active session did not rotate';
+    END IF;
+
+    SELECT s.identity_id INTO resolved_identity
+      FROM app.resolve_auth_session(second_hash) s;
+    IF resolved_identity IS DISTINCT FROM result_record.identity_id THEN
+      RAISE EXCEPTION 'Rotated session could not be resolved';
+    END IF;
+
+    -- Replaying the old refresh token is treated as theft and revokes all
+    -- sessions for this identity.
+    IF app.rotate_auth_session(
+      first_hash, digest('third-session-token-test', 'sha256'),
+      now() + interval '30 days'
+    ) IS NOT NULL THEN
+      RAISE EXCEPTION 'A reused refresh token was accepted';
+    END IF;
+
+    IF EXISTS (SELECT 1 FROM app.resolve_auth_session(second_hash)) THEN
+      RAISE EXCEPTION 'Refresh-token reuse did not revoke the active session';
+    END IF;
+END
+$;
+RESET ROLE;
+
+DO $
 DECLARE
     plan_count INTEGER;
     subscription_count INTEGER;
