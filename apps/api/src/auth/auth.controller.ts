@@ -24,7 +24,9 @@ function readCookie(request: Request, name: string): string | null {
     .map((part) => part.trim())
     .filter((part) => part.startsWith(name + "="));
   if (matches.length !== 1) return null;
-  const value = matches[0].slice(name.length + 1);
+  const match = matches[0];
+  if (!match) return null;
+  const value = match.slice(name.length + 1);
   return /^[A-Za-z0-9_-]{40,60}$/.test(value) ? value : null;
 }
 
