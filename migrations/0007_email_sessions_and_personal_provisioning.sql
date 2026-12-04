@@ -50,7 +50,7 @@ DECLARE
     identity_status TEXT;
     v_now TIMESTAMPTZ := clock_timestamp();
 BEGIN
-    IF normalized_email = '' OR length(normalized_email) > 320
+    IF normalized_email IS NULL OR normalized_email = '' OR length(normalized_email) > 320
        OR position('@' IN normalized_email) < 2
        OR p_refresh_token_hash IS NULL
        OR octet_length(p_refresh_token_hash) <> 32
