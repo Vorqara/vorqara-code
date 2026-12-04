@@ -55,6 +55,86 @@ export class DatabaseService implements OnModuleInit, OnModuleDestroy {
     }
   }
 
+  async issueAuthChallenge(
+    email: string,
+    purpose: "signup" | "login",
+    codeHash: Buffer,
+    requesterHash: Buffer | null,
+    expiresAt: Date,
+  ): Promise<string> {
+    const result = await this.pool.query<{ challenge_id: string }>(
+      "SELECT app.issue_auth_challenge($1, $2, $3, $4, $5) AS challenge_id",
+      [email, purpose, codeHash, requesterHash, expiresAt],
+    );
+    const challengeId = result.rows[0]?.challenge_id;
+    if (!challengeId) throw new Error("Authentication challenge was not created");
+    return challengeId;
+  }
+
+  async invalidateAuthChallenge(challengeId: string, email: string): Promise<void> {
+    await this.pool.query(
+      "SELECT app.invalidate_auth_challenge($1, $2)",
+      [challengeId, email],
+    );
+  }
+
+  async completeEmailAuth(
+    challengeId: string,
+    email: string,
+    codeHash: Buffer,
+    refreshTokenHash: Buffer,
+    expiresAt: Date,
+  ): Promise<{ identityId: string; sessionId: string; createdIdentity: boolean }> {
+    const result = await this.pool.query<{
+      identity_id: string;
+      session_id: string;
+      created_identity: boolean;
+    }>(
+      "SELECT * FROM app.complete_email_auth($1, $2, $3, $4, $5)",
+      [challengeId, email, codeHash, refreshTokenHash, expiresAt],
+    );
+    const row = result.rows[0];
+    if (!row) throw new Error("Email authentication did not complete");
+    return {
+      identityId: row.identity_id,
+      sessionId: row.session_id,
+      createdIdentity: row.created_identity,
+    };
+  }
+
+  async resolveAuthSession(
+    refreshTokenHash: Buffer,
+  ): Promise<{ identityId: string; sessionId: string; expiresAt: Date } | null> {
+    const result = await this.pool.query<{
+      identity_id: string;
+      session_id: string;
+      expires_at: Date;
+    }>(
+      "SELECT * FROM app.resolve_auth_session($1)",
+      [refreshTokenHash],
+    );
+    const row = result.rows[0];
+    return row
+      ? { identityId: row.identity_id, sessionId: row.session_id, expiresAt: row.expires_at }
+      : null;
+  }
+
+  async rotateAuthSession(
+    oldRefreshTokenHash: Buffer,
+    newRefreshTokenHash: Buffer,
+    expiresAt: Date,
+  ): Promise<string | null> {
+    const result = await this.pool.query<{ session_id: string | null }>(
+      "SELECT app.rotate_auth_session($1, $2, $3) AS session_id",
+      [oldRefreshTokenHash, newRefreshTokenHash, expiresAt],
+    );
+    return result.rows[0]?.session_id ?? null;
+  }
+
+  async revokeAuthSession(refreshTokenHash: Buffer): Promise<void> {
+    await this.pool.query("SELECT app.revoke_auth_session($1)", [refreshTokenHash]);
+  }
+
   /**
    * Resolve an active membership inside the same transaction that performs
    * tenant-scoped work. identityId must come from a verified server session;
