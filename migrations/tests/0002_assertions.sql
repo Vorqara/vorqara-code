@@ -31,6 +31,23 @@ BEGIN
 END
 $$;
 
+-- A repository from another tenant must not satisfy a scan's composite FK.
+DO $$
+BEGIN
+    BEGIN
+        INSERT INTO app.scans (tenant_id, repository_id, tool)
+        VALUES (
+          '10000000-0000-4000-8000-000000000001',
+          '30000000-0000-4000-8000-000000000002',
+          'semgrep'
+        );
+        RAISE EXCEPTION 'Cross-tenant scan/repository reference unexpectedly succeeded';
+    EXCEPTION
+        WHEN foreign_key_violation THEN NULL;
+    END;
+END
+$$;
+
 SET ROLE vorqara_app;
 SELECT set_config('app.current_identity_id',
   '20000000-0000-4000-8000-000000000001', false);
@@ -41,15 +58,28 @@ DO $$
 DECLARE
     visible_identities INTEGER;
     visible_memberships INTEGER;
+    visible_users INTEGER;
 BEGIN
     SELECT count(*) INTO visible_identities FROM app.identities;
     SELECT count(*) INTO visible_memberships FROM app.tenant_memberships;
+    SELECT count(*) INTO visible_users FROM app.users;
     IF visible_identities <> 1 THEN
       RAISE EXCEPTION 'Identity RLS exposed another identity: % rows', visible_identities;
     END IF;
     IF visible_memberships <> 1 THEN
       RAISE EXCEPTION 'Tenant RLS exposed another organisation membership: % rows', visible_memberships;
     END IF;
+    IF visible_users <> 1 THEN
+      RAISE EXCEPTION 'Legacy user RLS exposed another tenant: % rows', visible_users;
+    END IF;
 END
 $$;
 RESET ROLE;
+
+DO $$
+BEGIN
+    IF NOT (SELECT relforcerowsecurity FROM pg_class WHERE oid = 'app.findings'::regclass) THEN
+      RAISE EXCEPTION 'FORCE ROW LEVEL SECURITY is not enabled on findings';
+    END IF;
+END
+$$;
