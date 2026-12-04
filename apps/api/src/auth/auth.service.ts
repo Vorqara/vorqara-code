@@ -3,7 +3,8 @@ import {
   Inject,
   Injectable,
   UnauthorizedException,
-  TooManyRequestsException,
+  HttpException,
+  HttpStatus,
 } from "@nestjs/common";
 import { createHash, createHmac, randomBytes, randomInt } from "node:crypto";
 import { DatabaseService } from "../database/database.service";
@@ -73,7 +74,7 @@ export class AuthService {
           ? String((error as { code?: unknown }).code)
           : "";
       if (code === "P0001") {
-        throw new TooManyRequestsException("Too many verification attempts. Try again later.");
+        throw new HttpException("Too many verification attempts. Try again later.", HttpStatus.TOO_MANY_REQUESTS);
       }
       throw error;
     }
