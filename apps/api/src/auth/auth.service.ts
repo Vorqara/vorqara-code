@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   Inject,
   Injectable,
   UnauthorizedException,
@@ -51,7 +52,7 @@ export class AuthService {
       email.length > 320 ||
       !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)
     ) {
-      throw new Error("Enter a valid email address");
+      throw new BadRequestException("Enter a valid email address");
     }
 
     // Always use the same flow for existing and new accounts to avoid
