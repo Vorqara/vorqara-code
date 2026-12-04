@@ -68,6 +68,20 @@ jobs:
       - name: Check out repository
         uses: actions/checkout@v4
 
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build shared types and API
+        run: |
+          npm run build:shared
+          npm run build:api
+
       - name: Install PostgreSQL client
         run: |
           sudo apt-get update
@@ -75,3 +89,6 @@ jobs:
 
       - name: Apply migrations and verify tenant isolation
         run: bash scripts/test-migrations.sh
+
+      - name: Test transaction rollback, pool reuse and tenant RLS
+        run: node scripts/test-database-service.cjs
