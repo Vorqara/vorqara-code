@@ -9,6 +9,7 @@ psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f migrations/0002_identity_memberships_
 psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f migrations/0003_tenant_relationships_and_rls_hardening.sql
 psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f migrations/0004_personal_workspaces_and_billing.sql
 psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f migrations/0005_workspace_owner_invariants.sql
+psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f migrations/0006_email_auth_challenges.sql
 psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f migrations/tests/0002_assertions.sql
 
 echo "Database migration and tenant RLS smoke tests passed."
