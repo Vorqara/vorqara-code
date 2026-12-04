@@ -3,6 +3,10 @@
 
 BEGIN;
 
+-- Personal workspace names are not globally unique; many developers may use
+-- the same display name. Identity ownership is represented by memberships.
+ALTER TABLE app.tenants DROP CONSTRAINT tenants_name_key;
+
 ALTER TABLE app.tenants
     ADD COLUMN account_type TEXT NOT NULL DEFAULT 'team'
         CHECK (account_type IN ('personal', 'team', 'enterprise')),
