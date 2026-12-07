@@ -15,10 +15,12 @@ psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f migrations/0008_active_workspace_sele
 psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f migrations/0009_github_app_installations.sql
 psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f migrations/0010_scan_queue_and_worker_claims.sql
 psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f migrations/0011_one_time_github_setup_state.sql
+psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f migrations/0012_github_webhook_lifecycle.sql
 psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f migrations/tests/0002_assertions.sql
 psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f migrations/tests/0008_active_workspace_selection.sql
 psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f migrations/tests/0009_github_app_installations.sql
 psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f migrations/tests/0010_scan_queue_and_worker_claims.sql
 psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f migrations/tests/0011_one_time_github_setup_state.sql
+psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f migrations/tests/0012_github_webhook_lifecycle.sql
 
-echo "Database migrations, tenant isolation, auth, GitHub integration, scan queue and one-time setup state tests passed."
+echo "Database migrations, tenant isolation, auth, GitHub integration, scan queue and one-time setup state and GitHub webhook tests passed."
