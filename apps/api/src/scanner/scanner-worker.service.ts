@@ -38,7 +38,7 @@ export class ScannerWorkerService {
     if (!/^[A-Za-z0-9._:-]{8,128}$/.test(workerId)) {
       throw new BadRequestException("A valid scanner worker ID is required");
     }
-    const job = await this.db.claimScanJob(workerId, 300);
+    const job = await this.db.claimScanJob(workerId, 900);
     if (!job) return { job: null };
     const installationToken = await this.github.createInstallationAccessToken(String(job.installation_id));
     return {
