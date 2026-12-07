@@ -1,4 +1,4 @@
-import { createSign, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
+import { createSign, createHmac, createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import { Injectable, BadRequestException, ForbiddenException, InternalServerErrorException, ServiceUnavailableException } from "@nestjs/common";
 import { DatabaseService, WorkspaceContext } from "../database/database.service";
 import { WorkspaceAuthContext } from "../auth/workspace-auth.guard";
@@ -45,18 +45,19 @@ export class GithubAppService {
     }
   }
 
-  private createState(context: WorkspaceAuthContext): string {
+  private createState(context: WorkspaceAuthContext): { state: string; nonce: string } {
+    const nonce = randomBytes(32).toString("base64url");
     const payload = Buffer.from(JSON.stringify({
       identityId: context.identityId,
       workspaceId: context.workspaceId,
       expiresAt: Date.now() + 10 * 60 * 1000,
-      nonce: randomBytes(16).toString("base64url"),
+      nonce,
     })).toString("base64url");
     const signature = createHmac("sha256", this.stateSecret).update(payload).digest("base64url");
-    return payload + "." + signature;
+    return { state: payload + "." + signature, nonce };
   }
 
-  private verifyState(state: string): { identityId: string; workspaceId: string; expiresAt: number } {
+  private verifyState(state: string): { identityId: string; workspaceId: string; expiresAt: number; nonce: string } {
     this.assertConfigured();
     if (state.length > 2048) throw new BadRequestException("Invalid GitHub setup state");
     const parts = state.split(".");
@@ -76,15 +77,22 @@ export class GithubAppService {
           typeof value.nonce !== "string" || value.nonce.length < 16) {
         throw new Error("invalid");
       }
-      return { identityId: value.identityId, workspaceId: value.workspaceId, expiresAt: value.expiresAt };
+      return { identityId: value.identityId, workspaceId: value.workspaceId, expiresAt: value.expiresAt, nonce: value.nonce };
     } catch { throw new BadRequestException("GitHub setup state is invalid or expired"); }
   }
 
-  getInstallUrl(context: WorkspaceAuthContext): { url: string } {
+  async getInstallUrl(context: WorkspaceAuthContext): Promise<{ url: string }> {
     this.assertConfigured();
     if (context.role !== "owner" && context.role !== "admin") throw new ForbiddenException("Workspace owner or admin access is required");
-    const state = this.createState(context);
-    return { url: `https://github.com/apps/${encodeURIComponent(this.slug)}/installations/new?state=${encodeURIComponent(state)}` };
+    const created = this.createState(context);
+    await this.db.withMembership(context.identityId, context.workspaceId, async (run) => {
+      await run(
+        `INSERT INTO app.github_setup_states (tenant_id, identity_id, nonce_hash, expires_at)
+         VALUES ($1, $2, $3, now() + make_interval(mins => 10))`,
+        [context.workspaceId, context.identityId, createHash("sha256").update(created.nonce).digest()],
+      );
+    });
+    return { url: `https://github.com/apps/${encodeURIComponent(this.slug)}/installations/new?state=${encodeURIComponent(created.state)}` };
   }
 
   private createAppJwt(): string {
@@ -152,6 +160,17 @@ export class GithubAppService {
     if (state.identityId !== context.identityId || state.workspaceId !== context.workspaceId) {
       throw new ForbiddenException("GitHub setup was started from a different account or workspace");
     }
+    const consumed = await this.db.withMembership(context.identityId, context.workspaceId, async (run) => {
+      const result = await run(
+        `UPDATE app.github_setup_states SET consumed_at = now()
+         WHERE tenant_id = $1 AND identity_id = $2 AND nonce_hash = $3
+           AND expires_at > now() AND consumed_at IS NULL
+         RETURNING nonce_hash`,
+        [context.workspaceId, context.identityId, createHash("sha256").update(state.nonce).digest()],
+      );
+      return result.rowCount === 1;
+    });
+    if (!consumed) throw new BadRequestException("GitHub setup state has expired or has already been used");
 
     const jwt = this.createAppJwt();
     const installation = await this.github<GithubInstallation>(
