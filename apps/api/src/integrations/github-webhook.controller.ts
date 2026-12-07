@@ -42,7 +42,7 @@ export class GithubWebhookController {
     const installation = record(payload?.installation);
     const installationId = installation?.id;
     const action = payload?.action;
-    if (typeof installationId !== "number" || !Number.isSafeInteger(installationId) ||
+    if (!installation || typeof installationId !== "number" || !Number.isSafeInteger(installationId) ||
         installationId <= 0 || typeof action !== "string" || action.length > 100) {
       throw new BadRequestException("GitHub installation event payload is invalid");
     }
