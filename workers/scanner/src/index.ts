@@ -47,6 +47,7 @@ function hash(value: string): string {
 function normalizeSemgrep(value: unknown): Finding[] {
   if (!value || typeof value !== "object" || !Array.isArray((value as { results?: unknown }).results)) return [];
   return (value as { results: Record<string, unknown>[] }).results.slice(0, 500).map((item) => {
+    const extra = (item.extra && typeof item.extra === "object" ? item.extra : {}) as Record<string, unknown>;
     const start = (item.start && typeof item.start === "object" ? item.start : {}) as Record<string, unknown>;
     const check = String(item.check_id ?? "semgrep");
     const path = safePath(item.path);
