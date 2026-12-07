@@ -17,14 +17,15 @@ Suggested identity:
 
 Repository permissions:
 - Metadata: Read-only (required by GitHub).
+- Contents: Read-only (required to clone selected repository snapshots for security scanning).
 - No write permissions.
-- Do not request Contents, Actions, Administration, Pull requests, or Checks
-  permissions until a feature explicitly needs them and the permission review is
-  approved.
+- Do not request Actions, Administration, Pull requests, or Checks permissions
+  until a feature explicitly needs them and the permission review is approved.
 
-The current onboarding flow reads the repositories selected by the installer and
-their basic metadata. It does not write to repositories, create pull requests, or
-modify source code.
+The onboarding flow reads repositories selected by the installer and their
+metadata. The scanner worker uses short-lived installation tokens with the
+read-only Contents permission to clone the selected ref. Vorqara Code does not
+write to repositories, create pull requests, or modify source code.
 
 ## 2. Configure the API environment
 
@@ -83,7 +84,7 @@ vertical slice. The following remain required before public beta:
 - Add an explicit repository disconnect/reconnect workflow.
 - Add rate limits, pagination/large-installation UX, and integration health
   monitoring.
-- Complete the isolated scanner queue and end-to-end scan pipeline.
+- Complete controlled fixture-repository end-to-end scan acceptance and verify the worker deployment sandbox.
 - Test against a GitHub App installed on a dedicated test organisation before
   connecting any customer repositories.
 
