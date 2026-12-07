@@ -100,7 +100,7 @@ export class GithubAppService {
 
   async createInstallationAccessToken(installationId: string): Promise<string> {
     this.assertConfigured();
-    if (!/^\\d{1,18}$/.test(installationId) || BigInt(installationId) <= 0n) {
+    if (!/^\d{1,18}$/.test(installationId) || BigInt(installationId) <= 0n) {
       throw new BadRequestException("Invalid GitHub installation ID");
     }
     const response = await this.github<{ token: string; expires_at: string }>(
