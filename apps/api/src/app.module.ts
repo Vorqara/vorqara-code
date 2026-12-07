@@ -5,6 +5,7 @@ import { HealthController } from "./health/health.controller";
 import { DatabaseModule } from "./database/database.module";
 import { AuthModule } from "./auth/auth.module";
 import { GithubIntegrationModule } from "./integrations/github-integration.module";
+import { ScansModule } from "./scans/scans.module";
 
 @Module({
   imports: [
@@ -15,6 +16,7 @@ import { GithubIntegrationModule } from "./integrations/github-integration.modul
     DatabaseModule,
     AuthModule,
     GithubIntegrationModule,
+    ScansModule,
   ],
   controllers: [HealthController],
 })
