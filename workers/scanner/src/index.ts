@@ -10,7 +10,7 @@ const API_BASE = required("SCANNER_API_BASE_URL").replace(/\/$/, "");
 const API_TOKEN = required("SCANNER_API_TOKEN");
 if (API_TOKEN.length < 32) throw new Error("SCANNER_API_TOKEN must contain at least 32 characters");
 const WORKER_ID = process.env.SCANNER_WORKER_ID || `scanner-${randomUUID()}`;
-const POLL_MS = Math.max(2000, Math.min(30000, Number(process.env.SCANNER_POLL_INTERVAL_MS || 1000)));
+const POLL_MS = Math.max(2000, Math.min(30000, Number(process.env.SCANNER_POLL_INTERVAL_MS || 5000)));
 const MAX_BUFFER = 32 * 1024 * 1024;
 
 type ToolName = "semgrep" | "osv-scanner" | "gitleaks";
@@ -46,7 +46,7 @@ function hash(value: string): string {
 }
 function normalizeSemgrep(value: unknown): Finding[] {
   if (!value || typeof value !== "object" || !Array.isArray((value as { results?: unknown }).results)) return [];
-  return (value as { results: Record<string, unknown>[] }).results.slice(0, 1000).map((item) => {
+  return (value as { results: Record<string, unknown>[] }).results.slice(0, 500).map((item) => {
     const start = (item.start && typeof item.start === "object" ? item.start : {}) as Record<string, unknown>;
     const check = String(item.check_id ?? "semgrep");
     const path = safePath(item.path);
@@ -80,7 +80,7 @@ function normalizeOsv(value: unknown): Finding[] {
           severity: severity(db.severity ?? (Array.isArray(vuln.severity) ? (vuln.severity[0] as Record<string, unknown> | undefined)?.score : "info")),
           ...(safePath(source.path) ? { filePath: safePath(source.path) } : {}),
         });
-        if (findings.length >= 1000) return findings;
+        if (findings.length >= 500) return findings;
       }
     }
   }
@@ -88,7 +88,7 @@ function normalizeOsv(value: unknown): Finding[] {
 }
 function normalizeGitleaks(value: unknown): Finding[] {
   if (!Array.isArray(value)) return [];
-  return value.slice(0, 1000).map((item) => {
+  return value.slice(0, 500).map((item) => {
     const row = item as Record<string, unknown>;
     const rule = String(row.RuleID ?? "secret-detection");
     const path = safePath(row.File);
