@@ -136,7 +136,7 @@ async function api<T>(path: string, body: unknown): Promise<T> {
 async function runTool(tool: ToolName, directory: string, report: string): Promise<ToolResult> {
   try {
     if (tool === "semgrep") {
-      const result = await command("semgrep", ["scan", "--config", "/opt/vorqara/semgrep.yml", "--json", "--metrics=off", "--no-git-ignore", "--disable-nosem", directory], directory);
+      const result = await command("semgrep", ["scan", "--config", "p/default", "--config", "/opt/vorqara/semgrep.yml", "--json", "--metrics=off", "--no-git-ignore", "--disable-nosem", directory], directory);
       if (result.code !== 0) throw new Error("Semgrep execution failed");
       if (!result.stdout.trim()) throw new Error("Semgrep returned no JSON output");
       const parsed = parseJson(result.stdout);
