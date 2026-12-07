@@ -49,3 +49,15 @@ test("GitHub installation is restricted to workspace owners and admins", () => {
     (error) => error.status === 403,
   );
 });
+
+test("GitHub installation token rejects malformed installation IDs before network access", async () => {
+  const service = new GithubAppService({});
+  await assert.rejects(
+    () => service.createInstallationAccessToken("not-a-number"),
+    (error) => error.status === 400,
+  );
+  await assert.rejects(
+    () => service.createInstallationAccessToken("0"),
+    (error) => error.status === 400,
+  );
+});
