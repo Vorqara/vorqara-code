@@ -2,9 +2,9 @@
 
 import { useCallback, useEffect, useState } from "react";
 import type { FormEvent } from "react";
-import { ApiRequestError, apiFetch, type AuthSession, type Workspace } from "../lib/api";
+import { apiFetch, type AuthSession, type Workspace, type GithubRepository } from "../lib/api";
 
-type View = "checking" | "email" | "code" | "workspaces";
+type View = "checking" | "email" | "code" | "workspaces" | "dashboard";
 
 export default function HomePage() {
   const [view, setView] = useState<View>("checking");
@@ -12,11 +12,22 @@ export default function HomePage() {
   const [code, setCode] = useState("");
   const [challengeId, setChallengeId] = useState("");
   const [workspaces, setWorkspaces] = useState<Workspace[]>([]);
-  const [activeWorkspaceId, setActiveWorkspaceId] = useState("");
+  const [activeWorkspace, setActiveWorkspace] = useState<Workspace | null>(null);
+  const [repositories, setRepositories] = useState<GithubRepository[]>([]);
   const [identityId, setIdentityId] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+
+  const loadRepositories = useCallback(async () => {
+    try {
+      const result = await apiFetch<GithubRepository[]>("/api/integrations/github/repositories");
+      setRepositories(result);
+    } catch (cause) {
+      setRepositories([]);
+      setError(cause instanceof Error ? cause.message : "Repository inventory is not available yet.");
+    }
+  }, []);
 
   const loadWorkspaces = useCallback(async () => {
     const session = await apiFetch<AuthSession>("/api/auth/session");
@@ -24,25 +35,45 @@ export default function HomePage() {
     setIdentityId(session.identityId);
     const available = await apiFetch<Workspace[]>("/api/auth/workspaces");
     setWorkspaces(available);
-    const active = await apiFetch<Workspace | null>("/api/auth/active-workspace");
-    if (active) {
-      setActiveWorkspaceId(active.workspaceId);
-    } else if (available.length === 1) {
-      await apiFetch<{ selected: true }>("/api/auth/select-workspace", {
-        method: "POST", body: JSON.stringify({ workspaceId: available[0]?.workspaceId }),
-      });
-      setActiveWorkspaceId(available[0]?.workspaceId ?? "");
-    } else {
-      setActiveWorkspaceId("");
+    let selected = await apiFetch<Workspace | null>("/api/auth/active-workspace");
+    if (!selected && available.length === 1) {
+      const only = available[0];
+      if (only) {
+        await apiFetch<{ selected: true }>("/api/auth/select-workspace", {
+          method: "POST", body: JSON.stringify({ workspaceId: only.workspaceId }),
+        });
+        selected = only;
+      }
     }
-    setView("workspaces");
-  }, []);
+    setActiveWorkspace(selected);
+    if (selected) {
+      await loadRepositories();
+      setView("dashboard");
+    } else {
+      setView("workspaces");
+    }
+  }, [loadRepositories]);
 
   useEffect(() => {
-    let active = true;
-    loadWorkspaces().catch(() => { if (active) setView("email"); });
-    return () => { active = false; };
+    let mounted = true;
+    loadWorkspaces().catch((cause) => {
+      if (mounted) {
+        setError(cause instanceof Error ? cause.message : "Unable to load your account.");
+        setView("email");
+      }
+    });
+    return () => { mounted = false; };
   }, [loadWorkspaces]);
+
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    if (params.get("github") === "connected") {
+      const count = Number(params.get("repositories") ?? "0");
+      setNotice(`GitHub connected successfully. ${count} repositories were imported into this workspace.`);
+      window.history.replaceState({}, "", window.location.pathname);
+      void loadRepositories();
+    }
+  }, [loadRepositories]);
 
   async function sendCode() {
     setBusy(true); setError(""); setNotice("");
@@ -56,6 +87,7 @@ export default function HomePage() {
     } finally { setBusy(false); }
   }
   async function requestCode(event: FormEvent<HTMLFormElement>) { event.preventDefault(); await sendCode(); }
+
   async function verifyCode(event: FormEvent<HTMLFormElement>) {
     event.preventDefault(); setBusy(true); setError(""); setNotice("");
     try {
@@ -67,23 +99,39 @@ export default function HomePage() {
       setError(cause instanceof Error ? cause.message : "The code could not be verified.");
     } finally { setBusy(false); }
   }
+
   async function chooseWorkspace(workspace: Workspace) {
     setBusy(true); setError(""); setNotice("");
     try {
       await apiFetch<{ selected: true }>("/api/auth/select-workspace", {
         method: "POST", body: JSON.stringify({ workspaceId: workspace.workspaceId }),
       });
-      setActiveWorkspaceId(workspace.workspaceId);
+      setActiveWorkspace(workspace);
+      await loadRepositories();
+      setView("dashboard");
       setNotice(`${workspace.workspaceName} is now your active workspace.`);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Unable to select this workspace.");
     } finally { setBusy(false); }
   }
+
+  async function connectGitHub() {
+    setBusy(true); setError("");
+    try {
+      const result = await apiFetch<{ url: string }>("/api/integrations/github/install-url");
+      window.location.assign(result.url);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Unable to start GitHub connection.");
+      setBusy(false);
+    }
+  }
+
   async function signOut() {
     setBusy(true); setError("");
     try {
       await apiFetch<void>("/api/auth/logout", { method: "POST" });
-      setIdentityId(""); setWorkspaces([]); setActiveWorkspaceId(""); setCode(""); setChallengeId("");
+      setIdentityId(""); setWorkspaces([]); setActiveWorkspace(null);
+      setRepositories([]); setCode(""); setChallengeId("");
       setView("email"); setNotice("You have been signed out.");
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Unable to sign out.");
@@ -150,7 +198,7 @@ export default function HomePage() {
               <p className="muted">Select the workspace you want to work in. Your personal projects and each client or company workspace remain isolated.</p>
               <div className="workspace-list">
                 {workspaces.map((workspace) => {
-                  const selected = activeWorkspaceId === workspace.workspaceId;
+                  const selected = activeWorkspace?.workspaceId === workspace.workspaceId;
                   return (
                     <button className="workspace-card" key={workspace.workspaceId} type="button"
                       onClick={() => void chooseWorkspace(workspace)} disabled={busy}
@@ -163,13 +211,50 @@ export default function HomePage() {
                 })}
                 {workspaces.length === 0 && <div className="notice-message">Your account is verified, but no active workspace is linked yet. Contact support before proceeding.</div>}
               </div>
-              {activeWorkspaceId ? (
-                <div className="workspace-next"><span className="status-dot" /><span>Workspace selected. Repository onboarding is the next product stage.</span></div>
-              ) : (
-                <div className="notice-message">Choose a workspace to continue. Access is verified by the server for every selection.</div>
-              )}
+              <button className="secondary-button signout-button" type="button" onClick={signOut} disabled={busy}>Sign out</button>
+              <p className="identity-reference">Account reference: {identityId.slice(0, 8)}…</p>
+            </div>
+          )}
+          {view === "dashboard" && activeWorkspace && (
+            <div className="panel-content workspace-content">
+              <div className="panel-kicker">WORKSPACE OVERVIEW</div>
+              <h2>{activeWorkspace.workspaceName}</h2>
+              <p className="muted">{activeWorkspace.accountType} workspace · {activeWorkspace.role} access</p>
+              <div style={{ display: "flex", gap: 8, flexWrap: "wrap", margin: "18px 0" }}>
+                <button className="primary-button" type="button" onClick={() => void connectGitHub()} disabled={busy}>
+                  {busy ? "Connecting…" : "Connect GitHub"} <span aria-hidden="true">↗</span>
+                </button>
+                <button className="secondary-button" type="button" onClick={() => setView("workspaces")} disabled={busy}>Switch workspace</button>
+              </div>
+              <div style={{ borderTop: "1px solid rgba(148,163,184,.2)", paddingTop: 18 }}>
+                <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10 }}>
+                  <strong>Connected repositories</strong>
+                  <span className="workspace-state">{repositories.length} found</span>
+                </div>
+                {repositories.length === 0 ? (
+                  <div className="notice-message" style={{ marginTop: 14 }}>
+                    No repositories are connected yet. Connect your GitHub account to import repositories you explicitly select during installation.
+                  </div>
+                ) : (
+                  <div className="workspace-list" style={{ marginTop: 12 }}>
+                    {repositories.map((repository) => (
+                      <div key={repository.id} className="workspace-card" style={{ display: "flex", alignItems: "center", gap: 12, cursor: "default" }}>
+                        <span className="workspace-symbol" aria-hidden="true">GH</span>
+                        <span className="workspace-details" style={{ minWidth: 0 }}>
+                          <strong>{repository.fullName}</strong>
+                          <span>{repository.visibility} · {repository.defaultBranch} · {repository.archived ? "Archived" : "Active"}</span>
+                        </span>
+                        <a className="workspace-state" href={repository.htmlUrl} target="_blank" rel="noreferrer">Open ↗</a>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+              <div className="workspace-next" style={{ marginTop: 18 }}>
+                <span className="status-dot" /><span>Repository inventory is connected. Security scan execution is the next delivery stage.</span>
+              </div>
               {notice && <div className="notice-message">{notice}</div>}
-              <button className="secondary-button signout-button" type="button" onClick={signOut} disabled={busy}>{busy ? "Please wait…" : "Sign out"}</button>
+              <button className="secondary-button signout-button" type="button" onClick={signOut} disabled={busy}>Sign out</button>
               <p className="identity-reference">Account reference: {identityId.slice(0, 8)}…</p>
             </div>
           )}

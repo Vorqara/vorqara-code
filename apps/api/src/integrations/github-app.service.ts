@@ -35,12 +35,16 @@ export class GithubAppService {
     this.slug = process.env.GITHUB_APP_SLUG ?? "";
     const encodedKey = process.env.GITHUB_APP_PRIVATE_KEY_BASE64 ?? "";
     const encodedStateSecret = process.env.GITHUB_APP_STATE_SECRET ?? "";
+    if (this.appId && !/^\d+$/.test(this.appId)) throw new Error("GITHUB_APP_ID must be numeric");
     this.privateKey = encodedKey ? Buffer.from(encodedKey, "base64").toString("utf8") : "";
     this.stateSecret = Buffer.from(encodedStateSecret, "base64");
+    if (this.stateSecret.length > 0 && this.stateSecret.length < 32) {
+      throw new Error("GITHUB_APP_STATE_SECRET must decode to at least 32 bytes");
+    }
   }
 
   private assertConfigured(): void {
-    if (!/^\d+$/.test(this.appId) || !this.slug || !this.privateKey.includes("PRIVATE KEY") || this.stateSecret.length < 32) {
+    if (!this.appId || !this.slug || !this.privateKey.includes("PRIVATE KEY") || this.stateSecret.length < 32) {
       throw new ServiceUnavailableException("GitHub App integration is not configured yet.");
     }
   }
@@ -144,7 +148,6 @@ export class GithubAppService {
         !["User", "Organization", "Enterprise"].includes(installation.account.type)) {
       throw new ForbiddenException("GitHub installation details could not be verified");
     }
-    const verifiedAccount = installation.account;
     const tokenResponse = await this.github<{ token: string; expires_at: string }>(
       `https://api.github.com/app/installations/${input.installationId}/access_tokens`, jwt, "POST",
     );
@@ -154,21 +157,16 @@ export class GithubAppService {
     }
 
     const repositories: GithubRepository[] = [];
-    let inventoryComplete = false;
     for (let page = 1; page <= 20; page++) {
       const result = await this.github<{ repositories: GithubRepository[]; total_count: number }>(
         `https://api.github.com/installation/repositories?per_page=100&page=${page}`,
         tokenResponse.token,
       );
       repositories.push(...(result.repositories ?? []));
-      if (repositories.length >= result.total_count || (result.repositories ?? []).length < 100) {
-        inventoryComplete = true;
-        break;
-      }
+      if (repositories.length >= result.total_count || (result.repositories ?? []).length < 100) break;
     }
 
-    const account = verifiedAccount.login;
-    const accountType = verifiedAccount.type;
+    const account = installation.account.login;
     await this.db.withMembership(context.identityId, context.workspaceId, async (run) => {
       await run(
         `INSERT INTO app.github_installations
@@ -178,7 +176,7 @@ export class GithubAppService {
            account_login = EXCLUDED.account_login, account_type = EXCLUDED.account_type,
            permissions = EXCLUDED.permissions, suspended_at = EXCLUDED.suspended_at,
            connected_by = EXCLUDED.connected_by, updated_at = now()`,
-        [context.workspaceId, input.installationId, account, accountType,
+        [context.workspaceId, input.installationId, account, installation.account.type,
           JSON.stringify(installation.permissions ?? {}), installation.suspended_at, context.identityId],
       );
 
@@ -209,7 +207,7 @@ export class GithubAppService {
       }
 
       // Repositories removed from this installation are disconnected, never deleted.
-      if (inventoryComplete) {
+      if (seen.size > 0) {
         await run(
           `UPDATE app.github_repositories SET disconnected_at = now(), updated_at = now()
            WHERE tenant_id = $1 AND installation_id = $2::bigint AND disconnected_at IS NULL

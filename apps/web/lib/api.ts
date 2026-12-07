@@ -35,3 +35,13 @@ export type Workspace = {
   accountType: "personal" | "team" | "enterprise";
   role: "owner" | "admin" | "member" | "viewer";
 };
+export type GithubRepository = {
+  id: string;
+  fullName: string;
+  htmlUrl: string;
+  defaultBranch: string;
+  visibility: "public" | "private" | "internal";
+  archived: boolean;
+  disconnectedAt: string | null;
+  syncedAt: string;
+};
