@@ -53,8 +53,8 @@ export class ScannerWorkerService {
     };
   }
 
-  async complete(input: { jobId: string; workerId: string; tools: ToolResult[] }) {
-    if (!/^[0-9a-f-]{36}$/i.test(input.jobId) ||
+  async complete(input: { jobId: string; tenantId: string; workerId: string; tools: ToolResult[] }) {
+    if (!/^[0-9a-f-]{36}$/i.test(input.jobId) || !/^[0-9a-f-]{36}$/i.test(input.tenantId) ||
         !/^[A-Za-z0-9._:-]{8,128}$/.test(input.workerId) ||
         !Array.isArray(input.tools) || input.tools.length !== TOOLS.length) {
       throw new BadRequestException("Invalid scan completion payload");
@@ -75,11 +75,11 @@ export class ScannerWorkerService {
     });
     if (seen.size !== TOOLS.length) throw new BadRequestException("Results from all three scanners are required");
 
-    const tenantId = await this.db.withTenantForScanJob(input.jobId, async (run, tenant) => {
+    const tenantId = await this.db.withTenant(input.tenantId, async (run) => {
       const jobResult = await run(
         `SELECT id, tenant_id, requested_by, worker_id, lease_expires_at, status
-         FROM app.scan_jobs WHERE id = $1 FOR UPDATE`,
-        [input.jobId],
+         FROM app.scan_jobs WHERE tenant_id = $1 AND id = $2 FOR UPDATE`,
+        [input.tenantId, input.jobId],
       );
       const job = jobResult.rows[0];
       if (!job) throw new NotFoundException("Scan job not found");
@@ -93,7 +93,7 @@ export class ScannerWorkerService {
           `INSERT INTO app.scans (tenant_id, repository_id, scan_job_id, tool, status, started_at, finished_at)
            VALUES ($1, (SELECT repository_id FROM app.scan_jobs WHERE tenant_id = $1 AND id = $2),
                    $2, $3, $4, now(), now()) RETURNING id`,
-          [tenant, input.jobId, item.tool, item.status],
+          [input.tenantId, input.jobId, item.tool, item.status],
         );
         const scanId = scan.rows[0]?.id;
         if (!scanId) throw new Error("Scanner result record was not created");
@@ -105,7 +105,7 @@ export class ScannerWorkerService {
              ON CONFLICT (scan_id, external_id) DO UPDATE SET
                title = EXCLUDED.title, description = EXCLUDED.description,
                severity = EXCLUDED.severity, file_path = EXCLUDED.file_path`,
-            [tenant, scanId, item.tool, finding.externalId, finding.title,
+            [input.tenantId, scanId, item.tool, finding.externalId, finding.title,
               finding.description ?? null, finding.severity, finding.filePath ?? null],
           );
         }
@@ -113,15 +113,15 @@ export class ScannerWorkerService {
       await run(
         `UPDATE app.scan_jobs SET status = $3, worker_id = NULL, lease_expires_at = NULL,
            finished_at = now(), error_code = $4 WHERE tenant_id = $1 AND id = $2`,
-        [tenant, input.jobId, allCompleted ? "completed" : "failed",
+        [input.tenantId, input.jobId, allCompleted ? "completed" : "failed",
           allCompleted ? null : "scanner_execution_failed"],
       );
       await run(
         `INSERT INTO app.audit_log (tenant_id, actor_id, action, detail)
          VALUES ($1, $2, 'scan.completed', jsonb_build_object('scan_job_id', $3::text, 'status', $4))`,
-        [tenant, job.requested_by, input.jobId, allCompleted ? "completed" : "failed"],
+        [input.tenantId, job.requested_by, input.jobId, allCompleted ? "completed" : "failed"],
       );
-      return tenant;
+      return input.tenantId;
     });
     return { accepted: true, tenantId };
   }
