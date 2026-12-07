@@ -181,6 +181,11 @@ export class GithubAppService {
       throw new ForbiddenException("GitHub installation details could not be verified");
     }
     const verifiedAccount = installation.account;
+    const permissions = installation.permissions ?? {};
+    if (installation.suspended_at || permissions.metadata !== "read" ||
+        Object.values(permissions).some((permission) => permission !== "read")) {
+      throw new ForbiddenException("Vorqara Code requires an active GitHub App installation with read-only permissions");
+    }
     const tokenResponse = await this.github<{ token: string; expires_at: string }>(
       `https://api.github.com/app/installations/${input.installationId}/access_tokens`, jwt, "POST",
     );
