@@ -1,6 +1,7 @@
 import "reflect-metadata";
 import { NestFactory } from "@nestjs/core";
 import { json } from "express";
+import type { Request, Response } from "express";
 import { AppModule } from "./app.module";
 
 function allowedOrigins(): string[] {
@@ -29,7 +30,12 @@ async function bootstrap(): Promise<void> {
   });
 
   // Scanner results are bounded and normalized, but larger than the default 100kb JSON limit.
-  app.use(json({ limit: "8mb" }));
+  app.use(json({
+    limit: "8mb",
+    verify: (request: Request & { rawBody?: Buffer }, _response: Response, body: Buffer) => {
+      request.rawBody = Buffer.from(body);
+    },
+  }));
 
   app.enableCors({
     origin: allowedOrigins(),
