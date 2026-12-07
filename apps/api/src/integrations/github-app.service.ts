@@ -286,6 +286,72 @@ export class GithubAppService {
     return { connected: true, account, repositoryCount: repositories.length };
   }
 
+  async handleWebhook(input: {
+    deliveryId: string; eventName: string; action: string; installationId: string;
+    senderLogin?: string; payloadSha256: string; removedRepositoryIds?: string[];
+    installation?: { account?: { login?: string; type?: string } | null; permissions?: Record<string, string>; suspended_at?: string | null };
+  }): Promise<{ accepted: true; matched: boolean; duplicate?: boolean }> {
+    const tenantId = await this.db.resolveGithubInstallationTenant(input.installationId);
+    if (!tenantId) return { accepted: true, matched: false };
+    return this.db.withTenant(tenantId, async (run) => {
+      const delivery = await run(
+        `INSERT INTO app.github_webhook_deliveries
+          (tenant_id, delivery_id, event_name, action, installation_id, sender_login, payload_sha256)
+         VALUES ($1, $2, $3, $4, $5::bigint, $6, $7)
+         ON CONFLICT (tenant_id, delivery_id) DO NOTHING
+         RETURNING id`,
+        [tenantId, input.deliveryId, input.eventName, input.action, input.installationId,
+          input.senderLogin ?? null, Buffer.from(input.payloadSha256, "hex")],
+      );
+      if (delivery.rowCount !== 1) return { accepted: true, matched: true, duplicate: true };
+
+      if (input.eventName === "installation") {
+        const account = input.installation?.account;
+        const suspended = input.action === "suspend" || input.action === "deleted";
+        const unsuspended = input.action === "unsuspend";
+        await run(
+          `UPDATE app.github_installations
+           SET account_login = COALESCE($3, account_login),
+               account_type = COALESCE($4, account_type),
+               permissions = CASE WHEN $5::jsonb IS NULL THEN permissions ELSE $5::jsonb END,
+               suspended_at = CASE
+                 WHEN $6::boolean THEN COALESCE($7::timestamptz, now())
+                 WHEN $8::boolean THEN NULL
+                 ELSE suspended_at
+               END,
+               updated_at = now()
+           WHERE tenant_id = $1 AND installation_id = $2::bigint`,
+          [tenantId, input.installationId, account?.login ?? null, account?.type ?? null,
+            input.installation?.permissions ? JSON.stringify(input.installation.permissions) : null,
+            suspended, input.installation?.suspended_at ?? null, unsuspended],
+        );
+        if (suspended) {
+          await run(
+            `UPDATE app.github_repositories SET disconnected_at = now(), updated_at = now()
+             WHERE tenant_id = $1 AND installation_id = $2::bigint AND disconnected_at IS NULL`,
+            [tenantId, input.installationId],
+          );
+        }
+      } else if (input.eventName === "installation_repositories" && input.removedRepositoryIds?.length) {
+        await run(
+          `UPDATE app.github_repositories SET disconnected_at = now(), updated_at = now()
+           WHERE tenant_id = $1 AND installation_id = $2::bigint
+             AND github_repository_id = ANY($3::bigint[]) AND disconnected_at IS NULL`,
+          [tenantId, input.installationId, input.removedRepositoryIds],
+        );
+      }
+
+      await run(
+        `INSERT INTO app.audit_log (tenant_id, actor_id, action, detail)
+         VALUES ($1, NULL, 'github.webhook.processed',
+           jsonb_build_object('delivery_id', $2, 'event', $3, 'action', $4,
+             'installation_id', $5::text, 'sender', $6))`,
+        [tenantId, input.deliveryId, input.eventName, input.action, input.installationId, input.senderLogin ?? null],
+      );
+      return { accepted: true, matched: true };
+    });
+  }
+
   async listRepositories(context: WorkspaceAuthContext): Promise<Array<{
     id: string; fullName: string; htmlUrl: string; defaultBranch: string;
     visibility: string; archived: boolean; disconnectedAt: Date | null; syncedAt: Date;
