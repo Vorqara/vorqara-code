@@ -1,4 +1,4 @@
-import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from "@nestjs/common";
+import { BadRequestException, ForbiddenException, Injectable, NotFoundException, TooManyRequestsException } from "@nestjs/common";
 import { DatabaseService } from "../database/database.service";
 import { WorkspaceAuthContext } from "../auth/workspace-auth.guard";
 
@@ -26,6 +26,17 @@ export class ScanQueueService {
       );
       const row = repository.rows[0];
       if (!row) throw new NotFoundException("Active GitHub repository not found in this workspace");
+      const pending = await run(
+        `SELECT COUNT(*)::int AS tenant_pending,
+                COUNT(*) FILTER (WHERE requested_by = $2)::int AS member_pending
+         FROM app.scan_jobs
+         WHERE tenant_id = $1 AND status IN ('queued', 'running')`,
+        [context.workspaceId, context.identityId],
+      );
+      const counts = pending.rows[0];
+      if (Number(counts?.tenant_pending ?? 0) >= 50 || Number(counts?.member_pending ?? 0) >= 5) {
+        throw new TooManyRequestsException("The workspace or member has reached the active scan queue limit");
+      }
       const requestedRef = input.requestedRef?.trim() || String(row.default_branch);
       if (!REF.test(requestedRef) || requestedRef.length > 200) {
         throw new BadRequestException("The requested branch or tag is invalid");
