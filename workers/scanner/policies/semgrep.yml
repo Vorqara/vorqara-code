@@ -3,10 +3,4 @@ rules:
     message: Untrusted request input reaches dynamic code evaluation.
     severity: ERROR
     languages: [javascript, typescript]
-    mode: taint
-    pattern-sources:
-      - pattern: $REQ.query.$FIELD
-      - pattern: $REQ.body.$FIELD
-      - pattern: $REQ.params.$FIELD
-    pattern-sinks:
-      - pattern: eval(...)
+    pattern: eval(...)
