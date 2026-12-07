@@ -1,6 +1,6 @@
 import { execFile as execFileCallback } from "node:child_process";
 import { promisify } from "node:util";
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, readdir, rm, unlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createHash, randomUUID } from "node:crypto";
@@ -129,24 +129,34 @@ async function api<T>(path: string, body: unknown): Promise<T> {
 async function runTool(tool: ToolName, directory: string, report: string): Promise<ToolResult> {
   try {
     if (tool === "semgrep") {
-      const result = await command("semgrep", ["scan", "--config", "p/default", "--json", "--metrics=off", directory], directory);
+      const result = await command("semgrep", ["scan", "--config", "p/default", "--json", "--metrics=off", "--no-git-ignore", "--disable-nosem", directory], directory);
       if (!result.stdout.trim()) throw new Error("Semgrep returned no JSON output");
       const parsed = parseJson(result.stdout);
       return { tool, status: "completed", findings: normalizeSemgrep(parsed) };
     }
     if (tool === "osv-scanner") {
-      const result = await command("osv-scanner", ["scan", "source", "-r", directory, "--format", "json"], directory);
+      const result = await command("osv-scanner", ["scan", "source", "-r", "--no-ignore", "--config=/opt/vorqara/osv-scanner.toml", "--format", "json", directory], directory);
       if (!result.stdout.trim()) throw new Error("OSV-Scanner returned no JSON output");
       const parsed = parseJson(result.stdout);
       return { tool, status: "completed", findings: normalizeOsv(parsed) };
     }
-    const result = await command("gitleaks", ["dir", "--report-format", "json", "--report-path", report, "--redact=100", "--timeout=120", directory], directory);
+    const result = await command("gitleaks", ["dir", "--config", "/opt/vorqara/gitleaks.toml", "--gitleaks-ignore-path", "/opt/vorqara/gitleaks-ignore", "--ignore-gitleaks-allow", "--report-format", "json", "--report-path", report, "--redact=100", "--timeout=120", directory], directory);
     const raw = await readFile(report, "utf8");
     return { tool, status: "completed", findings: normalizeGitleaks(parseJson(raw)) };
   } catch {
     return { tool, status: "failed", findings: [] };
   }
 }
+async function removeRepositoryScannerOverrides(directory: string): Promise<void> {
+  const blocked = new Set([".semgrepignore", "osv-scanner.toml", ".gitleaks.toml", ".gitleaksignore"]);
+  const entries = await readdir(directory, { withFileTypes: true });
+  for (const entry of entries) {
+    const target = join(directory, entry.name);
+    if (entry.isDirectory()) await removeRepositoryScannerOverrides(target);
+    else if (entry.isFile() && blocked.has(entry.name)) await unlink(target).catch(() => undefined);
+  }
+}
+
 async function processJob(job: Job, installationToken: string): Promise<void> {
   if (!/^[A-Za-z0-9_.-]+$/.test(job.owner) || !/^[A-Za-z0-9_.-]+$/.test(job.name) ||
       !/^(?![-.])(?!.*\.\.)(?!.*\\)(?!.*\s)[A-Za-z0-9._/-]{1,200}$/.test(job.requestedRef)) {
@@ -169,6 +179,7 @@ async function processJob(job: Job, installationToken: string): Promise<void> {
       GITHUB_INSTALLATION_TOKEN: installationToken,
     });
     if (clone.code !== 0) throw new Error("Repository checkout failed");
+    await removeRepositoryScannerOverrides(checkout);
     const results: ToolResult[] = [];
     for (const tool of ["semgrep", "osv-scanner", "gitleaks"] as const) {
       results.push(await runTool(tool, checkout, join(root, "gitleaks-report.json")));
