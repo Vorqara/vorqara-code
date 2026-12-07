@@ -16,7 +16,7 @@ drill and staging validation are complete.
 8. `0008_active_workspace_selection.sql` — session-bound workspace selection.
 9. `0009_github_app_installations.sql` — tenant-isolated GitHub App installation and repository inventory.
 10. `0010_scan_queue_and_worker_claims.sql` — durable tenant-owned scan jobs and an atomic, leased worker claim function.
-11. `0011_one_time_github_setup_state.sql` — tenant-bound, expiring, one-time GitHub installation callback nonces.
+11. `0011_one_time_github_setup_state.sql\n12. `0012_github_webhook_lifecycle.sql`` — tenant-bound, expiring, one-time GitHub installation callback nonces.
 
 ## Disposable database verification
 
