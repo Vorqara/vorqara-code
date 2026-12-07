@@ -182,7 +182,7 @@ export class GithubAppService {
     }
     const verifiedAccount = installation.account;
     const permissions = installation.permissions ?? {};
-    if (installation.suspended_at || permissions.metadata !== "read" ||
+    if (installation.suspended_at || permissions.metadata !== "read" || permissions.contents !== "read" ||
         Object.values(permissions).some((permission) => permission !== "read")) {
       throw new ForbiddenException("Vorqara Code requires an active GitHub App installation with read-only permissions");
     }
