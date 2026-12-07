@@ -16,6 +16,7 @@ drill and staging validation are complete.
 8. `0008_active_workspace_selection.sql` — session-bound workspace selection.
 9. `0009_github_app_installations.sql` — tenant-isolated GitHub App installation and repository inventory.
 10. `0010_scan_queue_and_worker_claims.sql` — durable tenant-owned scan jobs and an atomic, leased worker claim function.
+11. `0011_one_time_github_setup_state.sql` — tenant-bound, expiring, one-time GitHub installation callback nonces.
 
 ## Disposable database verification
 
@@ -28,7 +29,7 @@ DATABASE_URL="postgresql://..." npm run test:migrations
 The CI workflow applies all migrations, seeds legacy rows, verifies tenant-aware
 foreign keys and forced RLS, checks the restricted application role, validates
 workspace selection/session rotation, tests GitHub repository isolation, and
-checks atomic scan job claims through the dedicated worker executor.
+checks atomic scan job claims through the dedicated worker executor and one-time callback-state consumption.
 
 ## Tenant isolation model
 
