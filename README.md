@@ -2,41 +2,48 @@
 
 **Application Security and DevSecOps Platform** by Vorqara Technologies.
 
-Vorqara Code is a SaaS-first product for individual developers, engineering teams,
-application security teams, DevSecOps teams and financial institutions. It is
-designed to keep personal, team and client workspaces strictly isolated.
+Vorqara Code is a SaaS-first application security platform for individual
+developers, engineering teams, application security and DevSecOps teams, and
+financial institutions. Personal, team and client workspaces are designed to
+remain strictly isolated.
 
 ## Current implementation status
 
-The current feature branch contains a working foundation and the first GitHub
-onboarding vertical slice:
+The active feature branch contains the secure SaaS foundation and the first
+scanning vertical slice:
 
-- Email OTP authentication with opaque, rotating HttpOnly sessions.
-- Personal workspace provisioning and session-bound workspace selection.
-- Tenant isolation with PostgreSQL Row Level Security and membership-validated
-  transaction boundaries.
-- GitHub App installation URL and callback flow, gated to workspace owners/admins.
-- Tenant-scoped GitHub installation and repository metadata inventory.
-- Workspace dashboard showing imported repositories.
-- CI coverage for TypeScript/builds, authentication, PostgreSQL migrations and
-  tenant isolation.
+- Email OTP authentication, rotating opaque HttpOnly sessions and session-bound workspaces.
+- PostgreSQL RLS, tenant-consistent foreign keys and membership-validated transaction boundaries.
+- GitHub App onboarding, tenant-scoped repository inventory and read-only permission enforcement.
+- One-time, expiring GitHub setup callback state.
+- Signed GitHub installation lifecycle webhooks with raw-body HMAC verification, delivery replay protection and disconnect handling.
+- Durable tenant-owned scan queue, atomic worker claims, expiring leases and queue admission limits.
+- Authenticated internal worker API; GitHub installation tokens are minted just in time and never stored.
+- Dedicated unprivileged scanner container with pinned Semgrep, OSV-Scanner and Gitleaks binaries.
+- Semgrep default rules plus version-controlled Vorqara rules; repository-supplied scanner suppression files are not trusted.
+- Repository checkout without credentials in clone URLs, symlink removal and source size limits.
+- Normalized finding persistence, numeric CVSS severity mapping, secret-value redaction and finding triage.
+- Workspace scan history, findings UI and automatic scan activity refresh.
+- CI checks for typechecking, production builds, authentication/webhook tests, PostgreSQL migrations, tenant isolation, scanner image construction and controlled scanner fixtures.
 
-**Important:** SAST, SCA, secrets scanning, scan queues, findings triage, AI
-security intelligence, and AI patch proposals are not yet implemented as an
-end-to-end customer workflow. Do not represent this repository as a complete
-scanning product until those capabilities have been built and verified against
-controlled test repositories.
+**Beta readiness:** the product is not yet ready for external customer repositories.
+The scanner fixture suite must pass in CI, and the worker/API pipeline must be
+validated in a real isolated staging environment. GitHub webhook sender details
+are recorded for lifecycle audit, but a cryptographic link between the GitHub
+installer identity and a Vorqara identity still requires account-linking review.
+Resource limits, lease/retry behavior, monitoring, backup/restore and independent
+security review are also release gates.
 
 ## Product roadmap
 
-1. Secure SaaS core and workspace boundaries.
-2. GitHub App integration, repository inventory and lifecycle webhooks.
+1. Secure SaaS core, authentication and workspace boundaries.
+2. GitHub App onboarding, repository inventory and signed lifecycle webhooks.
 3. Durable scan queue and isolated worker execution.
 4. Semgrep SAST, OSV-Scanner SCA and Gitleaks secret detection.
-5. Normalised findings, history, triage and reports.
+5. Normalized findings, scan history, triage and reporting.
 6. Evidence-grounded AI explanations and remediation recommendations.
 7. Human-approved patch proposals and validation.
-8. Team administration, policies, billing and enterprise controls.
+8. GitHub/GitLab expansion, team administration, policies, billing and enterprise controls.
 
 ## Repository structure
 
@@ -51,13 +58,14 @@ vorqara-code/
 │   └── shared/         Shared TypeScript types
 ├── infrastructure/     Dockerfiles and deployment configuration
 ├── migrations/         Portable PostgreSQL migrations
+├── tests/              Controlled scanner fixtures
 ├── docs/               Product, architecture and operations guides
 └── .env.example        Environment template with placeholders only
 ```
 
 ## Development
 
-Requirements: Node.js 22+, npm, PostgreSQL 16+.
+Requirements: Node.js 22+, npm and PostgreSQL 16+.
 
 ```bash
 npm ci
@@ -66,17 +74,20 @@ npm run typecheck
 npm run build
 npm run test:auth
 npm run test:migrations
+bash tests/scanner-fixtures/run-scanner-fixtures.sh
 ```
 
-Never commit `.env`, GitHub App private keys, session secrets, email API keys,
-database credentials or scanner worker tokens.
+Never commit `.env`, GitHub App private keys, session secrets, webhook secrets,
+email API keys, database credentials or scanner worker tokens.
 
-## GitHub App
+## GitHub App and scanner operations
 
-See [docs/GITHUB_APP_SETUP.md](docs/GITHUB_APP_SETUP.md) for the required GitHub
-App settings and server-side configuration. Do not connect customer repositories
-until the remaining webhook, callback security review and scanning milestones
-have passed.
+- [GitHub App setup](docs/GITHUB_APP_SETUP.md)
+- [Scanner worker operations](docs/SCANNER_WORKER.md)
+- [Database migration sequence](migrations/README.md)
+
+Do not connect customer repositories until all beta acceptance and security
+gates have passed.
 
 ## Security principles
 
@@ -84,7 +95,9 @@ have passed.
 - Membership validation at the database boundary.
 - Least-privilege GitHub App permissions and ephemeral installation tokens.
 - No arbitrary command execution from API requests or AI output.
+- No repository build/test scripts executed by the scanner worker.
 - No source-code writes without explicit human approval.
+- Secret values and raw scanner reports are not persisted.
 - No fabricated findings or scan results; empty states until real scan data exists.
 
 ## Ownership
