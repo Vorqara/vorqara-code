@@ -8,6 +8,7 @@ import { createHash, randomUUID } from "node:crypto";
 const execFile = promisify(execFileCallback);
 const API_BASE = required("SCANNER_API_BASE_URL").replace(/\/$/, "");
 const API_TOKEN = required("SCANNER_API_TOKEN");
+if (API_TOKEN.length < 32) throw new Error("SCANNER_API_TOKEN must contain at least 32 characters");
 const WORKER_ID = process.env.SCANNER_WORKER_ID || `scanner-${randomUUID()}`;
 const POLL_MS = Math.max(2000, Math.min(30000, Number(process.env.SCANNER_POLL_INTERVAL_MS || 5000)));
 const MAX_BUFFER = 32 * 1024 * 1024;
@@ -138,7 +139,7 @@ async function runTool(tool: ToolName, directory: string, report: string): Promi
       return { tool, status: "completed", findings: normalizeOsv(parsed) };
     }
     const result = await command("gitleaks", ["dir", "--report-format", "json", "--report-path", report, "--redact=100", directory], directory);
-    const raw = await readFile(report, "utf8").catch(() => "[]");
+    const raw = await readFile(report, "utf8");
     return { tool, status: "completed", findings: normalizeGitleaks(parseJson(raw)) };
   } catch {
     return { tool, status: "failed", findings: [] };
