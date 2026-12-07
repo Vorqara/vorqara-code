@@ -10,7 +10,11 @@ docker run --rm --entrypoint /bin/sh \
     semgrep scan --config /opt/vorqara/semgrep.yml --json --metrics=off --no-git-ignore --disable-nosem /fixture > /tmp/semgrep.json
     grep -q "vorqara.security.eval-with-request-input" /tmp/semgrep.json
 
+    set +e
     osv-scanner scan source -r --no-ignore --config=/opt/vorqara/osv-scanner.toml --format json /fixture > /tmp/osv.json
+    status=$?
+    set -e
+    test "$status" -eq 0 -o "$status" -eq 1
     grep -q "GHSA-35jh-r3h4-6jhm" /tmp/osv.json
 
     set +e
