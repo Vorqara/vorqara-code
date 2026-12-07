@@ -1,0 +1,44 @@
+import { Body, Controller, Post, Req, UnauthorizedException, BadRequestException } from "@nestjs/common";
+import { createHash, timingSafeEqual } from "node:crypto";
+import type { Request } from "express";
+import { ScannerWorkerService } from "./scanner-worker.service";
+
+function assertWorker(request: Request): void {
+  const expected = process.env.SCANNER_API_TOKEN ?? "";
+  const authorization = request.headers.authorization ?? "";
+  const supplied = authorization.startsWith("Bearer ") ? authorization.slice(7) : "";
+  if (expected.length < 32 || !supplied) throw new UnauthorizedException("Scanner authentication failed");
+  const expectedHash = createHash("sha256").update(expected).digest();
+  const suppliedHash = createHash("sha256").update(supplied).digest();
+  if (!timingSafeEqual(expectedHash, suppliedHash)) throw new UnauthorizedException("Scanner authentication failed");
+}
+
+@Controller("api/internal/scanner")
+export class ScannerInternalController {
+  constructor(private readonly scanner: ScannerWorkerService) {}
+
+  @Post("jobs/claim")
+  claim(@Req() request: Request, @Body() body: unknown) {
+    assertWorker(request);
+    if (!body || typeof body !== "object" || Array.isArray(body) ||
+        typeof (body as Record<string, unknown>).workerId !== "string") {
+      throw new BadRequestException("Worker ID is required");
+    }
+    return this.scanner.claim((body as { workerId: string }).workerId);
+  }
+
+  @Post("jobs/complete")
+  complete(@Req() request: Request, @Body() body: unknown) {
+    assertWorker(request);
+    if (!body || typeof body !== "object" || Array.isArray(body)) {
+      throw new BadRequestException("A scan completion payload is required");
+    }
+    const value = body as Record<string, unknown>;
+    if (typeof value.jobId !== "string" || typeof value.workerId !== "string" || !Array.isArray(value.tools)) {
+      throw new BadRequestException("Job ID, worker ID and tool results are required");
+    }
+    return this.scanner.complete({
+      jobId: value.jobId, workerId: value.workerId, tools: value.tools as never[],
+    });
+  }
+}
