@@ -23,6 +23,9 @@ RUN apt-get update \
   && rm -rf /var/lib/apt/lists/* \
   && python3 -m venv /opt/semgrep \
   && /opt/semgrep/bin/pip install --no-cache-dir semgrep==1.188.0
+  && mkdir -p /opt/vorqara/gitleaks-ignore \
+  && printf '[extend]\nuseDefault = true\n' > /opt/vorqara/gitleaks.toml \
+  && : > /opt/vorqara/osv-scanner.toml
 COPY --from=osv-build /go/bin/osv-scanner /usr/local/bin/osv-scanner
 COPY --from=gitleaks /usr/bin/gitleaks /usr/local/bin/gitleaks
 COPY --from=build /repo/workers/scanner/dist ./dist
