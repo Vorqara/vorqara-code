@@ -27,6 +27,7 @@ RUN apt-get update \
   && mkdir -p /opt/vorqara/gitleaks-ignore \
   && printf '[extend]\nuseDefault = true\n' > /opt/vorqara/gitleaks.toml \
   && : > /opt/vorqara/osv-scanner.toml
+COPY workers/scanner/policies/semgrep.yml /opt/vorqara/semgrep.yml
 COPY --from=osv-build /go/bin/osv-scanner /usr/local/bin/osv-scanner
 COPY --from=gitleaks /usr/bin/gitleaks /usr/local/bin/gitleaks
 COPY --from=build /repo/workers/scanner/dist ./dist
