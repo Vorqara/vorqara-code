@@ -167,6 +167,7 @@ export class GithubAppService {
     }
 
     const account = installation.account.login;
+    const accountType = installation.account.type;
     await this.db.withMembership(context.identityId, context.workspaceId, async (run) => {
       await run(
         `INSERT INTO app.github_installations
@@ -176,7 +177,7 @@ export class GithubAppService {
            account_login = EXCLUDED.account_login, account_type = EXCLUDED.account_type,
            permissions = EXCLUDED.permissions, suspended_at = EXCLUDED.suspended_at,
            connected_by = EXCLUDED.connected_by, updated_at = now()`,
-        [context.workspaceId, input.installationId, account, installation.account.type,
+        [context.workspaceId, input.installationId, account, accountType,
           JSON.stringify(installation.permissions ?? {}), installation.suspended_at, context.identityId],
       );
 
