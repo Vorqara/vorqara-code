@@ -1,5 +1,6 @@
 import "reflect-metadata";
 import { NestFactory } from "@nestjs/core";
+import { json } from "express";
 import { AppModule } from "./app.module";
 
 function allowedOrigins(): string[] {
@@ -24,10 +25,10 @@ async function bootstrap(): Promise<void> {
   const app = await NestFactory.create(AppModule, {
     // Keep request bodies deliberately small; repository archives are handled
     // by the isolated scanner pipeline, not uploaded to the API process.
-    bodyParser: true,
+    bodyParser: false,
   });
 
-  app.enableCors({
+  // Scanner results are bounded and normalized, but larger than the default 100kb JSON limit.\n  app.use(json({ limit: "8mb" }));\n\n  app.enableCors({
     origin: allowedOrigins(),
     credentials: true,
     methods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
