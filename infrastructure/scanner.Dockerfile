@@ -22,7 +22,7 @@ RUN apt-get update \
   && apt-get install -y --no-install-recommends ca-certificates git python3 python3-venv \
   && rm -rf /var/lib/apt/lists/* \
   && python3 -m venv /opt/semgrep \
-  && /opt/semgrep/bin/pip install --no-cache-dir semgrep==1.188.0
+  && /opt/semgrep/bin/pip install --no-cache-dir semgrep==1.188.0 \
   && mkdir -p /opt/vorqara/gitleaks-ignore \
   && printf '[extend]\nuseDefault = true\n' > /opt/vorqara/gitleaks.toml \
   && : > /opt/vorqara/osv-scanner.toml
