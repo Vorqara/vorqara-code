@@ -1,6 +1,6 @@
 # Build the TypeScript worker from the monorepo root:
 # docker build -f infrastructure/scanner.Dockerfile -t vorqara-code-scanner .
-FROM golang:1.25-bookworm AS osv-build
+FROM golang:1.27.3-bookworm AS osv-build
 RUN CGO_ENABLED=0 go install github.com/google/osv-scanner/v2/cmd/osv-scanner@v2.7.1
 
 FROM ghcr.io/gitleaks/gitleaks:v8.30.1 AS gitleaks
