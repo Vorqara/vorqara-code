@@ -1,6 +1,6 @@
 import { execFile as execFileCallback } from "node:child_process";
 import { promisify } from "node:util";
-import { mkdtemp, readFile, readdir, rm, unlink, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, readdir, rm, stat, unlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createHash, randomUUID } from "node:crypto";
@@ -147,13 +147,30 @@ async function runTool(tool: ToolName, directory: string, report: string): Promi
     return { tool, status: "failed", findings: [] };
   }
 }
-async function removeRepositoryScannerOverrides(directory: string): Promise<void> {
+async function sanitizeRepositoryTree(directory: string, budget = { files: 0, bytes: 0 }): Promise<void> {
   const blocked = new Set([".semgrepignore", "osv-scanner.toml", ".gitleaks.toml", ".gitleaksignore"]);
   const entries = await readdir(directory, { withFileTypes: true });
   for (const entry of entries) {
     const target = join(directory, entry.name);
-    if (entry.isDirectory()) await removeRepositoryScannerOverrides(target);
-    else if (entry.isFile() && blocked.has(entry.name)) await unlink(target).catch(() => undefined);
+    if (entry.isSymbolicLink()) {
+      await unlink(target);
+      continue;
+    }
+    if (entry.isDirectory()) {
+      await sanitizeRepositoryTree(target, budget);
+      continue;
+    }
+    if (!entry.isFile()) continue;
+    if (blocked.has(entry.name)) {
+      await unlink(target).catch(() => undefined);
+      continue;
+    }
+    const metadata = await stat(target);
+    budget.files += 1;
+    budget.bytes += metadata.size;
+    if (budget.files > 50_000 || budget.bytes > 512 * 1024 * 1024) {
+      throw new Error("Repository exceeds the scanner source size limits");
+    }
   }
 }
 
@@ -179,7 +196,7 @@ async function processJob(job: Job, installationToken: string): Promise<void> {
       GITHUB_INSTALLATION_TOKEN: installationToken,
     });
     if (clone.code !== 0) throw new Error("Repository checkout failed");
-    await removeRepositoryScannerOverrides(checkout);
+    await sanitizeRepositoryTree(checkout);
     const results: ToolResult[] = [];
     for (const tool of ["semgrep", "osv-scanner", "gitleaks"] as const) {
       results.push(await runTool(tool, checkout, join(root, "gitleaks-report.json")));
