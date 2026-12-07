@@ -16,6 +16,7 @@ RUN npm ci
 RUN npm run build:worker
 
 FROM node:22-bookworm-slim AS runtime
+WORKDIR /app
 ENV NODE_ENV=production
 ENV PATH="/opt/semgrep/bin:/usr/local/bin:/usr/bin:/bin"
 RUN apt-get update \
