@@ -89,6 +89,12 @@ export default function HomePage() {
     }
   }, [loadRepositories]);
 
+  useEffect(() => {
+    if (view !== "dashboard") return;
+    const interval = window.setInterval(() => { void loadScanJobs(); }, 5000);
+    return () => window.clearInterval(interval);
+  }, [view, loadScanJobs]);
+
   async function sendCode() {
     setBusy(true); setError(""); setNotice("");
     try {
@@ -158,7 +164,7 @@ export default function HomePage() {
         method: "POST",
         body: JSON.stringify({ githubRepositoryId: repository.id }),
       });
-      setNotice(`Scan request queued for ${repository.fullName} (${job.requestedRef}). The scanning worker is not yet enabled, so no analysis has run yet.`);
+      setNotice(`Scan request queued for ${repository.fullName} (${job.requestedRef}). The request is queued for analysis. Results will appear here when the worker completes the scan.`);
       await loadScanJobs();
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Unable to queue this scan.");
