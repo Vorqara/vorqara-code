@@ -26,6 +26,8 @@ export class ScanQueueService {
       );
       const row = repository.rows[0];
       if (!row) throw new NotFoundException("Active GitHub repository not found in this workspace");
+      // Serialize queue admissions within this tenant so concurrent requests cannot exceed quotas.
+      await run("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))", [context.workspaceId]);
       const pending = await run(
         `SELECT COUNT(*)::int AS tenant_pending,
                 COUNT(*) FILTER (WHERE requested_by = $2)::int AS member_pending
