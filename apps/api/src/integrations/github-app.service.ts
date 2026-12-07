@@ -331,12 +331,33 @@ export class GithubAppService {
              WHERE tenant_id = $1 AND installation_id = $2::bigint AND disconnected_at IS NULL`,
             [tenantId, input.installationId],
           );
+          await run(
+            `UPDATE app.scan_jobs j
+             SET status = 'failed', worker_id = NULL, lease_expires_at = NULL,
+                 finished_at = now(), error_code = 'github_installation_unavailable'
+             FROM app.github_repositories gr
+             WHERE gr.tenant_id = j.tenant_id AND gr.id = j.github_repository_id
+               AND j.tenant_id = $1 AND gr.installation_id = $2::bigint
+               AND j.status IN ('queued', 'running')`,
+            [tenantId, input.installationId],
+          );
         }
       } else if (input.eventName === "installation_repositories" && input.removedRepositoryIds?.length) {
         await run(
           `UPDATE app.github_repositories SET disconnected_at = now(), updated_at = now()
            WHERE tenant_id = $1 AND installation_id = $2::bigint
              AND github_repository_id = ANY($3::bigint[]) AND disconnected_at IS NULL`,
+          [tenantId, input.installationId, input.removedRepositoryIds],
+        );
+        await run(
+          `UPDATE app.scan_jobs j
+           SET status = 'failed', worker_id = NULL, lease_expires_at = NULL,
+               finished_at = now(), error_code = 'github_repository_unavailable'
+           FROM app.github_repositories gr
+           WHERE gr.tenant_id = j.tenant_id AND gr.id = j.github_repository_id
+             AND j.tenant_id = $1 AND gr.installation_id = $2::bigint
+             AND gr.github_repository_id = ANY($3::bigint[])
+             AND j.status IN ('queued', 'running')`,
           [tenantId, input.installationId, input.removedRepositoryIds],
         );
       }
