@@ -87,6 +87,11 @@ export class GithubAppService {
     const created = this.createState(context);
     await this.db.withMembership(context.identityId, context.workspaceId, async (run) => {
       await run(
+        `DELETE FROM app.github_setup_states
+         WHERE tenant_id = $1 AND (expires_at <= now() OR consumed_at < now() - make_interval(days => 1))`,
+        [context.workspaceId],
+      );
+      await run(
         `INSERT INTO app.github_setup_states (tenant_id, identity_id, nonce_hash, expires_at)
          VALUES ($1, $2, $3, now() + make_interval(mins => 10))`,
         [context.workspaceId, context.identityId, createHash("sha256").update(created.nonce).digest()],
