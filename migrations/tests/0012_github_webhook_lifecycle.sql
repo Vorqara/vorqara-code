@@ -17,8 +17,8 @@ BEGIN
     IF NOT has_function_privilege('vorqara_app', 'app.resolve_github_installation_tenant(bigint)', 'EXECUTE') THEN
         RAISE EXCEPTION 'API role must be able to resolve installation tenant';
     END IF;
-    IF has_table_privilege('vorqara_app', 'app.github_installations', 'SELECT') IS FALSE THEN
-        RAISE EXCEPTION 'API role requires installation lookup permission through the function only';
+    IF has_table_privilege('vorqara_app', 'app.github_installations', 'SELECT') THEN
+        RAISE EXCEPTION 'API role must not have direct cross-tenant installation lookup access';
     END IF;
 END $$;
 
