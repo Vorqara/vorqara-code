@@ -1,0 +1,128 @@
+import { BadRequestException, ConflictException, Injectable, NotFoundException } from "@nestjs/common";
+import { DatabaseService } from "../database/database.service";
+import { GithubAppService } from "../integrations/github-app.service";
+
+const TOOLS = ["semgrep", "osv-scanner", "gitleaks"] as const;
+type ToolName = typeof TOOLS[number];
+type Severity = "critical" | "high" | "medium" | "low" | "info";
+type FindingInput = {
+  externalId: string; title: string; description?: string;
+  severity: Severity; filePath?: string;
+};
+type ToolResult = { tool: ToolName; status: "completed" | "failed"; findings: FindingInput[] };
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return Boolean(value) && typeof value === "object" && !Array.isArray(value);
+}
+function cleanFinding(value: unknown): FindingInput {
+  if (!isRecord(value) || typeof value.externalId !== "string" ||
+      typeof value.title !== "string" ||
+      !["critical", "high", "medium", "low", "info"].includes(String(value.severity))) {
+    throw new BadRequestException("A scanner finding is missing required normalized fields");
+  }
+  const externalId = value.externalId.slice(0, 500).trim();
+  const title = value.title.slice(0, 500).trim();
+  const description = typeof value.description === "string" ? value.description.slice(0, 8000) : undefined;
+  const filePath = typeof value.filePath === "string" ? value.filePath.slice(0, 1000) : undefined;
+  if (!externalId || !title || (filePath && (filePath.startsWith("/") || filePath.split(/[\\/]/).includes("..")))) {
+    throw new BadRequestException("A scanner finding contains invalid identifiers or paths");
+  }
+  return { externalId, title, description, severity: value.severity as Severity, filePath };
+}
+
+@Injectable()
+export class ScannerWorkerService {
+  constructor(private readonly db: DatabaseService, private readonly github: GithubAppService) {}
+
+  async claim(workerId: string) {
+    if (!/^[A-Za-z0-9._:-]{8,128}$/.test(workerId)) {
+      throw new BadRequestException("A valid scanner worker ID is required");
+    }
+    const job = await this.db.claimScanJob(workerId, 300);
+    if (!job) return { job: null };
+    const installationToken = await this.github.createInstallationAccessToken(String(job.installation_id));
+    return {
+      job: {
+        id: String(job.job_id), tenantId: String(job.tenant_id),
+        repositoryId: String(job.repository_id), githubRepositoryId: String(job.github_repository_id),
+        owner: String(job.owner_login), name: String(job.repository_name),
+        defaultBranch: String(job.default_branch), requestedRef: String(job.requested_ref),
+        attempts: Number(job.attempts),
+      },
+      installationToken,
+    };
+  }
+
+  async complete(input: { jobId: string; workerId: string; tools: ToolResult[] }) {
+    if (!/^[0-9a-f-]{36}$/i.test(input.jobId) ||
+        !/^[A-Za-z0-9._:-]{8,128}$/.test(input.workerId) ||
+        !Array.isArray(input.tools) || input.tools.length !== TOOLS.length) {
+      throw new BadRequestException("Invalid scan completion payload");
+    }
+    const seen = new Set<string>();
+    const tools = input.tools.map((item) => {
+      if (!isRecord(item) || !TOOLS.includes(item.tool as ToolName) ||
+          !["completed", "failed"].includes(String(item.status)) || !Array.isArray(item.findings) ||
+          item.findings.length > 5000 || seen.has(String(item.tool))) {
+        throw new BadRequestException("Each scanner must return one valid normalized result");
+      }
+      seen.add(String(item.tool));
+      return {
+        tool: item.tool as ToolName,
+        status: item.status as "completed" | "failed",
+        findings: item.findings.map(cleanFinding),
+      };
+    });
+    if (seen.size !== TOOLS.length) throw new BadRequestException("Results from all three scanners are required");
+
+    const tenantId = await this.db.withTenantForScanJob(input.jobId, async (run, tenant) => {
+      const jobResult = await run(
+        `SELECT id, tenant_id, requested_by, worker_id, lease_expires_at, status
+         FROM app.scan_jobs WHERE id = $1 FOR UPDATE`,
+        [input.jobId],
+      );
+      const job = jobResult.rows[0];
+      if (!job) throw new NotFoundException("Scan job not found");
+      if (job.status !== "running" || job.worker_id !== input.workerId ||
+          !job.lease_expires_at || new Date(job.lease_expires_at).getTime() <= Date.now()) {
+        throw new ConflictException("The scan worker lease is no longer valid");
+      }
+      const allCompleted = tools.every((item) => item.status === "completed");
+      for (const item of tools) {
+        const scan = await run(
+          `INSERT INTO app.scans (tenant_id, repository_id, scan_job_id, tool, status, started_at, finished_at)
+           VALUES ($1, (SELECT repository_id FROM app.scan_jobs WHERE tenant_id = $1 AND id = $2),
+                   $2, $3, $4, now(), now()) RETURNING id`,
+          [tenant, input.jobId, item.tool, item.status],
+        );
+        const scanId = scan.rows[0]?.id;
+        if (!scanId) throw new Error("Scanner result record was not created");
+        for (const finding of item.findings) {
+          await run(
+            `INSERT INTO app.findings
+              (tenant_id, scan_id, tool, external_id, title, description, severity, file_path)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+             ON CONFLICT (scan_id, external_id) DO UPDATE SET
+               title = EXCLUDED.title, description = EXCLUDED.description,
+               severity = EXCLUDED.severity, file_path = EXCLUDED.file_path`,
+            [tenant, scanId, item.tool, finding.externalId, finding.title,
+              finding.description ?? null, finding.severity, finding.filePath ?? null],
+          );
+        }
+      }
+      await run(
+        `UPDATE app.scan_jobs SET status = $3, worker_id = NULL, lease_expires_at = NULL,
+           finished_at = now(), error_code = $4 WHERE tenant_id = $1 AND id = $2`,
+        [tenant, input.jobId, allCompleted ? "completed" : "failed",
+          allCompleted ? null : "scanner_execution_failed"],
+      );
+      await run(
+        `INSERT INTO app.audit_log (tenant_id, actor_id, action, detail)
+         VALUES ($1, $2, 'scan.completed', jsonb_build_object('scan_job_id', $3::text, 'status', $4))`,
+        [tenant, job.requested_by, input.jobId, allCompleted ? "completed" : "failed"],
+      );
+      return tenant;
+    });
+    return { accepted: true, tenantId };
+  }
+}
