@@ -4,6 +4,7 @@ import { ConfigModule } from "@nestjs/config";
 import { HealthController } from "./health/health.controller";
 import { DatabaseModule } from "./database/database.module";
 import { AuthModule } from "./auth/auth.module";
+import { GithubIntegrationModule } from "./integrations/github-integration.module";
 
 @Module({
   imports: [
@@ -13,6 +14,7 @@ import { AuthModule } from "./auth/auth.module";
     }),
     DatabaseModule,
     AuthModule,
+    GithubIntegrationModule,
   ],
   controllers: [HealthController],
 })

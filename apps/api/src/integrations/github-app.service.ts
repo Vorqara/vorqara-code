@@ -1,0 +1,248 @@
+import { createSign, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
+import { Injectable, BadRequestException, ForbiddenException, InternalServerErrorException, ServiceUnavailableException } from "@nestjs/common";
+import { DatabaseService, WorkspaceContext } from "../database/database.service";
+import { WorkspaceAuthContext } from "../auth/workspace-auth.guard";
+
+type GithubInstallation = {
+  id: number;
+  account: { login: string; type: string } | null;
+  permissions: Record<string, string>;
+  suspended_at: string | null;
+};
+type GithubRepository = {
+  id: number;
+  name: string;
+  full_name: string;
+  html_url: string;
+  private: boolean;
+  visibility: "public" | "private" | "internal" | null;
+  default_branch: string | null;
+  archived: boolean;
+  fork: boolean;
+  owner: { login: string };
+  pushed_at: string | null;
+};
+
+@Injectable()
+export class GithubAppService {
+  private readonly appId: string;
+  private readonly slug: string;
+  private readonly privateKey: string;
+  private readonly stateSecret: Buffer;
+
+  constructor(private readonly db: DatabaseService) {
+    this.appId = process.env.GITHUB_APP_ID ?? "";
+    this.slug = process.env.GITHUB_APP_SLUG ?? "";
+    const encodedKey = process.env.GITHUB_APP_PRIVATE_KEY_BASE64 ?? "";
+    const encodedStateSecret = process.env.GITHUB_APP_STATE_SECRET ?? "";
+    if (this.appId && !/^\d+$/.test(this.appId)) throw new Error("GITHUB_APP_ID must be numeric");
+    this.privateKey = encodedKey ? Buffer.from(encodedKey, "base64").toString("utf8") : "";
+    this.stateSecret = Buffer.from(encodedStateSecret, "base64");
+    if (this.stateSecret.length > 0 && this.stateSecret.length < 32) {
+      throw new Error("GITHUB_APP_STATE_SECRET must decode to at least 32 bytes");
+    }
+  }
+
+  private assertConfigured(): void {
+    if (!this.appId || !this.slug || !this.privateKey.includes("PRIVATE KEY") || this.stateSecret.length < 32) {
+      throw new ServiceUnavailableException("GitHub App integration is not configured yet.");
+    }
+  }
+
+  private createState(context: WorkspaceAuthContext): string {
+    const payload = Buffer.from(JSON.stringify({
+      identityId: context.identityId,
+      workspaceId: context.workspaceId,
+      expiresAt: Date.now() + 10 * 60 * 1000,
+      nonce: randomBytes(16).toString("base64url"),
+    })).toString("base64url");
+    const signature = createHmac("sha256", this.stateSecret).update(payload).digest("base64url");
+    return payload + "." + signature;
+  }
+
+  private verifyState(state: string): { identityId: string; workspaceId: string; expiresAt: number } {
+    this.assertConfigured();
+    if (state.length > 2048) throw new BadRequestException("Invalid GitHub setup state");
+    const parts = state.split(".");
+    if (parts.length !== 2 || !parts[0] || !parts[1]) throw new BadRequestException("Invalid GitHub setup state");
+    const expected = createHmac("sha256", this.stateSecret).update(parts[0]).digest();
+    let supplied: Buffer;
+    try { supplied = Buffer.from(parts[1], "base64url"); } catch { throw new BadRequestException("Invalid GitHub setup state"); }
+    if (supplied.length !== expected.length || !timingSafeEqual(supplied, expected)) {
+      throw new BadRequestException("Invalid GitHub setup state");
+    }
+    try {
+      const value = JSON.parse(Buffer.from(parts[0], "base64url").toString("utf8")) as {
+        identityId?: unknown; workspaceId?: unknown; expiresAt?: unknown; nonce?: unknown;
+      };
+      if (typeof value.identityId !== "string" || typeof value.workspaceId !== "string" ||
+          typeof value.expiresAt !== "number" || value.expiresAt <= Date.now() ||
+          typeof value.nonce !== "string" || value.nonce.length < 16) {
+        throw new Error("invalid");
+      }
+      return { identityId: value.identityId, workspaceId: value.workspaceId, expiresAt: value.expiresAt };
+    } catch { throw new BadRequestException("GitHub setup state is invalid or expired"); }
+  }
+
+  getInstallUrl(context: WorkspaceAuthContext): { url: string } {
+    this.assertConfigured();
+    if (context.role !== "owner" && context.role !== "admin") throw new ForbiddenException("Workspace owner or admin access is required");
+    const state = this.createState(context);
+    return { url: `https://github.com/apps/${encodeURIComponent(this.slug)}/installations/new?state=${encodeURIComponent(state)}` };
+  }
+
+  private createAppJwt(): string {
+    const now = Math.floor(Date.now() / 1000);
+    const header = Buffer.from(JSON.stringify({ alg: "RS256", typ: "JWT" })).toString("base64url");
+    const payload = Buffer.from(JSON.stringify({ iat: now - 30, exp: now + 8 * 60, iss: this.appId })).toString("base64url");
+    const unsigned = header + "." + payload;
+    const signer = createSign("RSA-SHA256");
+    signer.update(unsigned);
+    signer.end();
+    return unsigned + "." + signer.sign(this.privateKey).toString("base64url");
+  }
+
+  private async github<T>(url: string, token: string, method = "GET"): Promise<T> {
+    const response = await fetch(url, {
+      method,
+      headers: {
+        Accept: "application/vnd.github+json",
+        Authorization: `Bearer ${token}`,
+        "X-GitHub-Api-Version": "2022-11-28",
+        "User-Agent": "Vorqara-Code",
+        ...(method === "POST" ? { "Content-Type": "application/json" } : {}),
+      },
+      signal: AbortSignal.timeout(15000),
+    });
+    if (!response.ok) {
+      // Never include upstream response bodies or credentials in logs/errors.
+      if (response.status === 401 || response.status === 403 || response.status === 404) {
+        throw new ForbiddenException("GitHub denied access to this installation. Check the GitHub App permissions.");
+      }
+      throw new ServiceUnavailableException("GitHub could not complete the request. Please retry.");
+    }
+    return await response.json() as T;
+  }
+
+  async completeInstallation(context: WorkspaceAuthContext, input: {
+    installationId: string; setupAction: string; state: string;
+  }): Promise<{ connected: true; account: string; repositoryCount: number }> {
+    this.assertConfigured();
+    if (context.role !== "owner" && context.role !== "admin") throw new ForbiddenException("Workspace owner or admin access is required");
+    if (!/^\d{1,18}$/.test(input.installationId) || BigInt(input.installationId) <= 0n) {
+      throw new BadRequestException("Invalid GitHub installation ID");
+    }
+    if (input.setupAction !== "install" && input.setupAction !== "update") {
+      throw new BadRequestException("GitHub installation was not completed");
+    }
+    const state = this.verifyState(input.state);
+    if (state.identityId !== context.identityId || state.workspaceId !== context.workspaceId) {
+      throw new ForbiddenException("GitHub setup was started from a different account or workspace");
+    }
+
+    const jwt = this.createAppJwt();
+    const installation = await this.github<GithubInstallation>(
+      `https://api.github.com/app/installations/${input.installationId}`, jwt,
+    );
+    if (String(installation.id) !== input.installationId || !installation.account?.login ||
+        !["User", "Organization", "Enterprise"].includes(installation.account.type)) {
+      throw new ForbiddenException("GitHub installation details could not be verified");
+    }
+    const tokenResponse = await this.github<{ token: string; expires_at: string }>(
+      `https://api.github.com/app/installations/${input.installationId}/access_tokens`, jwt, "POST",
+    );
+    if (!tokenResponse.token || !tokenResponse.expires_at ||
+        new Date(tokenResponse.expires_at).getTime() <= Date.now()) {
+      throw new ServiceUnavailableException("GitHub did not issue a valid temporary installation token");
+    }
+
+    const repositories: GithubRepository[] = [];
+    for (let page = 1; page <= 20; page++) {
+      const result = await this.github<{ repositories: GithubRepository[]; total_count: number }>(
+        `https://api.github.com/installation/repositories?per_page=100&page=${page}`,
+        tokenResponse.token,
+      );
+      repositories.push(...(result.repositories ?? []));
+      if (repositories.length >= result.total_count || (result.repositories ?? []).length < 100) break;
+    }
+
+    const account = installation.account.login;
+    await this.db.withMembership(context.identityId, context.workspaceId, async (run) => {
+      await run(
+        `INSERT INTO app.github_installations
+          (tenant_id, installation_id, account_login, account_type, permissions, suspended_at, connected_by, updated_at)
+         VALUES ($1, $2::bigint, $3, $4, $5::jsonb, $6, $7, now())
+         ON CONFLICT (tenant_id, installation_id) DO UPDATE SET
+           account_login = EXCLUDED.account_login, account_type = EXCLUDED.account_type,
+           permissions = EXCLUDED.permissions, suspended_at = EXCLUDED.suspended_at,
+           connected_by = EXCLUDED.connected_by, updated_at = now()`,
+        [context.workspaceId, input.installationId, account, installation.account.type,
+          JSON.stringify(installation.permissions ?? {}), installation.suspended_at, context.identityId],
+      );
+
+      const seen = new Set<string>();
+      for (const repository of repositories) {
+        if (!repository || !Number.isSafeInteger(repository.id) || repository.id <= 0 ||
+            !repository.owner?.login || !repository.name || !repository.full_name ||
+            !/^https:\/\/github\.com\/[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(repository.html_url)) continue;
+        const repositoryId = String(repository.id);
+        seen.add(repositoryId);
+        await run(
+          `INSERT INTO app.github_repositories
+            (tenant_id, installation_id, github_repository_id, owner_login, name, full_name,
+             html_url, default_branch, visibility, archived, fork, pushed_at, synced_at,
+             disconnected_at, updated_at)
+           VALUES ($1, $2::bigint, $3::bigint, $4, $5, $6, $7, $8, $9, $10, $11, $12, now(), NULL, now())
+           ON CONFLICT (tenant_id, github_repository_id) DO UPDATE SET
+             installation_id = EXCLUDED.installation_id, owner_login = EXCLUDED.owner_login,
+             name = EXCLUDED.name, full_name = EXCLUDED.full_name, html_url = EXCLUDED.html_url,
+             default_branch = EXCLUDED.default_branch, visibility = EXCLUDED.visibility,
+             archived = EXCLUDED.archived, fork = EXCLUDED.fork, pushed_at = EXCLUDED.pushed_at,
+             synced_at = now(), disconnected_at = NULL, updated_at = now()`,
+          [context.workspaceId, input.installationId, repositoryId, repository.owner.login,
+            repository.name, repository.full_name, repository.html_url,
+            repository.default_branch || "main", repository.visibility || (repository.private ? "private" : "public"),
+            repository.archived, repository.fork, repository.pushed_at],
+        );
+      }
+
+      // Repositories removed from this installation are disconnected, never deleted.
+      if (seen.size > 0) {
+        await run(
+          `UPDATE app.github_repositories SET disconnected_at = now(), updated_at = now()
+           WHERE tenant_id = $1 AND installation_id = $2::bigint AND disconnected_at IS NULL
+             AND NOT (github_repository_id = ANY($3::bigint[]))`,
+          [context.workspaceId, input.installationId, Array.from(seen)],
+        );
+      }
+      await run(
+        `INSERT INTO app.audit_log (tenant_id, actor_id, action, detail)
+         VALUES ($1, $2, 'github.installation.connected',
+           jsonb_build_object('installation_id', $3::text, 'account', $4, 'repository_count', $5))`,
+        [context.workspaceId, context.identityId, input.installationId, account, seen.size],
+      );
+    });
+
+    return { connected: true, account, repositoryCount: repositories.length };
+  }
+
+  async listRepositories(context: WorkspaceAuthContext): Promise<Array<{
+    id: string; fullName: string; htmlUrl: string; defaultBranch: string;
+    visibility: string; archived: boolean; disconnectedAt: Date | null; syncedAt: Date;
+  }>> {
+    return this.db.withMembership(context.identityId, context.workspaceId, async (run) => {
+      const result = await run(
+        `SELECT id, full_name, html_url, default_branch, visibility, archived, disconnected_at, synced_at
+         FROM app.github_repositories WHERE tenant_id = $1
+         ORDER BY disconnected_at NULLS FIRST, full_name ASC`,
+        [context.workspaceId],
+      );
+      return result.rows.map((row) => ({
+        id: String(row.id), fullName: String(row.full_name), htmlUrl: String(row.html_url),
+        defaultBranch: String(row.default_branch), visibility: String(row.visibility),
+        archived: row.archived === true, disconnectedAt: row.disconnected_at as Date | null,
+        syncedAt: row.synced_at as Date,
+      }));
+    });
+  }
+}

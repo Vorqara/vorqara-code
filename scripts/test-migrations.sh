@@ -12,7 +12,9 @@ psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f migrations/0005_workspace_owner_invar
 psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f migrations/0006_email_auth_challenges.sql
 psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f migrations/0007_email_sessions_and_personal_provisioning.sql
 psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f migrations/0008_active_workspace_selection.sql
+psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f migrations/0009_github_app_installations.sql
 psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f migrations/tests/0002_assertions.sql
 psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f migrations/tests/0008_active_workspace_selection.sql
+psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f migrations/tests/0009_github_app_installations.sql
 
-echo "Database migration, tenant isolation and workspace-selection tests passed."
+echo "Database migrations, tenant isolation, auth and GitHub repository isolation tests passed."
