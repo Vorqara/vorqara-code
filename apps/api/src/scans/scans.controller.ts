@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Post, BadRequestException, UseGuards } from "@nestjs/common";
+import { Body, Controller, Get, Post, Patch, Param, BadRequestException, UseGuards } from "@nestjs/common";
 import { CurrentWorkspace } from "../auth/current-workspace.decorator";
 import { WorkspaceAuthContext, WorkspaceAuthGuard } from "../auth/workspace-auth.guard";
 import { ScanQueueService } from "./scan-queue.service";
@@ -28,4 +28,23 @@ export class ScansController {
   list(@CurrentWorkspace() context: WorkspaceAuthContext) {
     return this.scans.list(context);
   }
+  @Get(":jobId/findings")
+  findings(@CurrentWorkspace() context: WorkspaceAuthContext, @Param("jobId") jobId: string) {
+    return this.scans.findings(context, jobId);
+  }
+
+  @Patch(":jobId/findings/:findingId")
+  triage(
+    @CurrentWorkspace() context: WorkspaceAuthContext,
+    @Param("jobId") jobId: string,
+    @Param("findingId") findingId: string,
+    @Body() body: unknown,
+  ) {
+    if (!body || typeof body !== "object" || Array.isArray(body) ||
+        typeof (body as Record<string, unknown>).state !== "string") {
+      throw new BadRequestException("A finding state is required");
+    }
+    return this.scans.triage(context, jobId, findingId, (body as { state: string }).state);
+  }
+
 }
