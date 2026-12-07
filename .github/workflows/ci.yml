@@ -96,3 +96,15 @@ jobs:
 
       - name: Test transaction rollback, pool reuse and tenant RLS
         run: node scripts/test-database-service.cjs
+
+  scanner-image:
+    name: Build isolated scanner worker image
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Build scanner worker image
+        run: docker build -f infrastructure/scanner.Dockerfile -t vorqara-code-scanner:ci .
