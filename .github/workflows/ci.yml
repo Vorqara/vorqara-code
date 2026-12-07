@@ -108,3 +108,11 @@ jobs:
 
       - name: Build scanner worker image
         run: docker build -f infrastructure/scanner.Dockerfile -t vorqara-code-scanner:ci .
+
+      - name: Verify pinned scanner binaries and trusted configs
+        run: >-
+          docker run --rm --entrypoint /bin/sh vorqara-code-scanner:ci -c
+          "semgrep --version && osv-scanner --version && gitleaks version &&
+          test -s /opt/vorqara/gitleaks.toml &&
+          test -f /opt/vorqara/osv-scanner.toml &&
+          test -d /opt/vorqara/gitleaks-ignore"
