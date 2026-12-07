@@ -3,7 +3,7 @@
 FROM golang:1.25-bookworm AS osv-build
 RUN CGO_ENABLED=0 go install github.com/google/osv-scanner/v2/cmd/osv-scanner@v2.7.1
 
-FROM zricethezav/gitleaks:v8.30.1 AS gitleaks
+FROM ghcr.io/gitleaks/gitleaks:v8.30.1 AS gitleaks
 
 FROM node:22-bookworm-slim AS build
 WORKDIR /repo
