@@ -173,3 +173,36 @@ test("Resend sender fails closed without credentials and hides provider errors",
     if (previousFrom === undefined) delete process.env.RESEND_FROM_EMAIL; else process.env.RESEND_FROM_EMAIL = previousFrom;
   }
 });
+
+
+test("workspace guard derives request context from the HttpOnly session and active workspace", async () => {
+  const { WorkspaceAuthGuard } = require("../apps/api/dist/auth/workspace-auth.guard.js");
+  const guard = new WorkspaceAuthGuard({
+    getSession: async (token) => {
+      assert.equal(token, "A".repeat(43));
+      return { identityId: "123e4567-e89b-42d3-a456-426614174001", expiresAt: new Date("2030-01-01T00:00:00.000Z") };
+    },
+    getActiveWorkspace: async (token) => {
+      assert.equal(token, "A".repeat(43));
+      return { workspaceId: "123e4567-e89b-42d3-a456-426614174004", workspaceName: "Personal workspace", accountType: "personal", role: "owner" };
+    },
+  });
+  const request = { headers: { cookie: "other=x; vorqara_code_session=" + "A".repeat(43) } };
+  const allowed = await guard.canActivate({ switchToHttp: () => ({ getRequest: () => request }) });
+  assert.equal(allowed, true);
+  assert.equal(request.workspaceAuth.identityId, "123e4567-e89b-42d3-a456-426614174001");
+  assert.equal(request.workspaceAuth.workspaceId, "123e4567-e89b-42d3-a456-426614174004");
+  assert.equal(request.workspaceAuth.role, "owner");
+});
+
+test("workspace guard denies missing sessions and sessions without an active workspace", async () => {
+  const { WorkspaceAuthGuard } = require("../apps/api/dist/auth/workspace-auth.guard.js");
+  const context = (request) => ({ switchToHttp: () => ({ getRequest: () => request }) });
+  const noCookie = new WorkspaceAuthGuard({});
+  await assert.rejects(() => noCookie.canActivate(context({ headers: {} })), (error) => error.status === 401);
+  const noWorkspace = new WorkspaceAuthGuard({
+    getSession: async () => ({ identityId: "123e4567-e89b-42d3-a456-426614174001", expiresAt: new Date() }),
+    getActiveWorkspace: async () => null,
+  });
+  await assert.rejects(() => noWorkspace.canActivate(context({ headers: { cookie: "vorqara_code_session=" + "A".repeat(43) } })), (error) => error.status === 403);
+});
