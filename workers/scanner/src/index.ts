@@ -130,11 +130,13 @@ async function runTool(tool: ToolName, directory: string, report: string): Promi
   try {
     if (tool === "semgrep") {
       const result = await command("semgrep", ["scan", "--config", "auto", "--json", "--metrics=off", directory], directory);
+      if (!result.stdout.trim()) throw new Error("Semgrep returned no JSON output");
       const parsed = parseJson(result.stdout);
       return { tool, status: "completed", findings: normalizeSemgrep(parsed) };
     }
     if (tool === "osv-scanner") {
       const result = await command("osv-scanner", ["scan", "source", "-r", directory, "--format", "json"], directory);
+      if (!result.stdout.trim()) throw new Error("OSV-Scanner returned no JSON output");
       const parsed = parseJson(result.stdout);
       return { tool, status: "completed", findings: normalizeOsv(parsed) };
     }
