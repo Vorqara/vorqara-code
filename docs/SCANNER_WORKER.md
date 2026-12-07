@@ -21,7 +21,7 @@ Pinned toolchain:
 The worker image runs as the unprivileged `node` user. It does not mount the
 Docker socket, receive database credentials, run package manager scripts from
 the scanned repository, or execute repository-provided build/test commands.
-Each checkout is temporary and removed after the job.
+Each checkout is temporary and removed after the job. Symlinks are removed before\nscanning, and the worker rejects repositories exceeding 50,000 regular files or\n512 MiB of checked-out file content. Deployment-level disk and memory limits are\nstill required because checkout itself occurs before this post-clone size check.
 
 ## Runtime settings
 
