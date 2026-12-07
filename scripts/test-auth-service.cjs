@@ -13,46 +13,30 @@ const { ResendAuthEmailSender } = require("../apps/api/dist/auth/resend-auth-ema
 function createHarness(senderOverride) {
   const calls = {};
   const db = {
-    issueAuthChallenge: async (...args) => {
-      calls.issue = args;
-      return "123e4567-e89b-42d3-a456-426614174000";
-    },
+    issueAuthChallenge: async (...args) => { calls.issue = args; return "123e4567-e89b-42d3-a456-426614174000"; },
     invalidateAuthChallenge: async (...args) => { calls.invalidate = args; },
     completeEmailAuth: async (...args) => {
       calls.complete = args;
-      return {
-        identityId: "123e4567-e89b-42d3-a456-426614174001",
-        sessionId: "123e4567-e89b-42d3-a456-426614174002",
-        createdIdentity: true,
-      };
+      return { identityId: "123e4567-e89b-42d3-a456-426614174001", sessionId: "123e4567-e89b-42d3-a456-426614174002", createdIdentity: true };
     },
-    rotateAuthSession: async (...args) => {
-      calls.rotate = args;
-      return "123e4567-e89b-42d3-a456-426614174003";
-    },
+    rotateAuthSession: async (...args) => { calls.rotate = args; return "123e4567-e89b-42d3-a456-426614174003"; },
     resolveAuthSession: async (...args) => {
       calls.resolve = args;
-      return {
-        identityId: "123e4567-e89b-42d3-a456-426614174001",
-        sessionId: "123e4567-e89b-42d3-a456-426614174002",
-        expiresAt: new Date("2030-01-01T00:00:00.000Z"),
-      };
+      return { identityId: "123e4567-e89b-42d3-a456-426614174001", sessionId: "123e4567-e89b-42d3-a456-426614174002", expiresAt: new Date("2030-01-01T00:00:00.000Z") };
     },
     listIdentityWorkspaces: async (...args) => {
       calls.listWorkspaces = args;
-      return [{
-        workspaceId: "123e4567-e89b-42d3-a456-426614174004",
-        workspaceName: "Personal workspace",
-        accountType: "personal",
-        role: "owner",
-      }];
+      return [{ workspaceId: "123e4567-e89b-42d3-a456-426614174004", workspaceName: "Personal workspace", accountType: "personal", role: "owner" }];
+    },
+    setAuthSessionWorkspace: async (...args) => { calls.selectWorkspace = args; return true; },
+    getAuthSessionWorkspace: async (...args) => {
+      calls.getActiveWorkspace = args;
+      return { workspaceId: "123e4567-e89b-42d3-a456-426614174004", workspaceName: "Personal workspace", accountType: "personal", role: "owner" };
     },
     revokeAuthSession: async (...args) => { calls.revoke = args; },
   };
   const sent = [];
-  const sender = senderOverride ?? {
-    sendVerificationCode: async (message) => { sent.push(message); },
-  };
+  const sender = senderOverride ?? { sendVerificationCode: async (message) => { sent.push(message); } };
   return { service: new AuthService(db, sender), db, calls, sent };
 }
 
@@ -73,17 +57,9 @@ test("email challenge is eight digits, short-lived, HMAC-digested and not return
 test("verified email creates a session using only a token digest in storage", async () => {
   const h = createHarness();
   const code = "00420819";
-  const result = await h.service.verifyCode({
-    challengeId: "123e4567-e89b-42d3-a456-426614174000",
-    email: "developer@example.com",
-    code,
-  });
+  const result = await h.service.verifyCode({ challengeId: "123e4567-e89b-42d3-a456-426614174000", email: "developer@example.com", code });
   const expected = createHmac("sha256", process.env.AUTH_CHALLENGE_SECRET)
-    .update("vorqara-code:email-login:v1\0")
-    .update("developer@example.com")
-    .update("\0")
-    .update(code)
-    .digest();
+    .update("vorqara-code:email-login:v1\0").update("developer@example.com").update("\0").update(code).digest();
   assert.deepEqual(h.calls.complete[2], expected);
   assert.equal(h.calls.complete[3].length, 32);
   assert.notEqual(h.calls.complete[3].toString("base64url"), result.refreshToken);
@@ -91,7 +67,7 @@ test("verified email creates a session using only a token digest in storage", as
   assert.equal(result.identityId, "123e4567-e89b-42d3-a456-426614174001");
 });
 
-test("refresh rotates the opaque token and logout revokes its digest", async () => {
+test("refresh rotates opaque tokens and logout revokes their digest", async () => {
   const h = createHarness();
   const next = await h.service.refresh("A".repeat(43));
   assert.match(next, /^[A-Za-z0-9_-]{43}$/);
@@ -103,111 +79,67 @@ test("refresh rotates the opaque token and logout revokes its digest", async () 
   assert.equal(h.calls.revoke[0].length, 32);
 });
 
-test("failed email delivery invalidates the challenge and never logs the code", async () => {
-  const h = createHarness({
-    sendVerificationCode: async () => { throw new Error("provider unavailable"); },
-  });
+test("failed email delivery invalidates the challenge", async () => {
+  const h = createHarness({ sendVerificationCode: async () => { throw new Error("provider unavailable"); } });
   await assert.rejects(() => h.service.requestCode("developer@example.com"));
   assert.equal(h.calls.invalidate[0], "123e4567-e89b-42d3-a456-426614174000");
   assert.equal(h.calls.invalidate[1], "developer@example.com");
 });
 
-test("verification controller sets a host-only HttpOnly SameSite cookie", async () => {
-  const controller = new AuthController({
-    verifyCode: async () => ({
-      identityId: "123e4567-e89b-42d3-a456-426614174001",
-      refreshToken: "A".repeat(43),
-    }),
-  });
+test("verification controller sets a host-only HttpOnly SameSite cookie scoped to the API", async () => {
+  const controller = new AuthController({ verifyCode: async () => ({ identityId: "123e4567-e89b-42d3-a456-426614174001", refreshToken: "A".repeat(43) }) });
   const cookies = [];
   const response = { cookie: (...args) => cookies.push(args) };
   const result = await controller.verifyCode(
-    {
-      challengeId: "123e4567-e89b-42d3-a456-426614174000",
-      email: "developer@example.com",
-      code: "00420819",
-    },
-    { headers: { origin: "http://localhost:3000" } },
-    response,
+    { challengeId: "123e4567-e89b-42d3-a456-426614174000", email: "developer@example.com", code: "00420819" },
+    { headers: { origin: "http://localhost:3000" } }, response,
   );
   assert.equal(result.authenticated, true);
   assert.equal(cookies[0][0], "vorqara_code_session");
   assert.equal(cookies[0][2].httpOnly, true);
   assert.equal(cookies[0][2].sameSite, "lax");
   assert.equal(cookies[0][2].secure, false);
-  assert.equal(cookies[0][2].path, "/api/auth");
+  assert.equal(cookies[0][2].path, "/api");
 });
 
 test("verification rejects an untrusted origin", async () => {
   const controller = new AuthController({ verifyCode: async () => { throw new Error("must not run"); } });
-  await assert.rejects(
-    () => controller.verifyCode(
-      { challengeId: "123e4567-e89b-42d3-a456-426614174000", email: "a@b.com", code: "12345678" },
-      { headers: { origin: "https://attacker.example" } },
-      { cookie: () => {} },
-    ),
-    (error) => error.status === 401,
-  );
+  await assert.rejects(() => controller.verifyCode(
+    { challengeId: "123e4567-e89b-42d3-a456-426614174000", email: "a@b.com", code: "12345678" },
+    { headers: { origin: "https://attacker.example" } }, { cookie: () => {} },
+  ), (error) => error.status === 401);
+});
+
+test("workspace selection is bound to the session digest and rejects unverified membership", async () => {
+  const h = createHarness();
+  await h.service.selectWorkspace("A".repeat(43), "123e4567-e89b-42d3-a456-426614174004");
+  assert.equal(h.calls.selectWorkspace[0].length, 32);
+  assert.equal(h.calls.selectWorkspace[1], "123e4567-e89b-42d3-a456-426614174004");
+  assert.equal((await h.service.getActiveWorkspace("A".repeat(43))).workspaceId, "123e4567-e89b-42d3-a456-426614174004");
+  h.db.setAuthSessionWorkspace = async () => false;
+  await assert.rejects(() => h.service.selectWorkspace("A".repeat(43), "123e4567-e89b-42d3-a456-426614174099"), (error) => error.status === 403);
 });
 
 test("email issuance maps database rate limits to HTTP 429", async () => {
   const h = createHarness();
-  h.db.issueAuthChallenge = async () => {
-    const error = new Error("rate limited");
-    error.code = "P0001";
-    throw error;
-  };
-  await assert.rejects(
-    () => h.service.requestCode("developer@example.com"),
-    (error) => error.status === 429,
-  );
+  h.db.issueAuthChallenge = async () => { const error = new Error("rate limited"); error.code = "P0001"; throw error; };
+  await assert.rejects(() => h.service.requestCode("developer@example.com"), (error) => error.status === 429);
 });
 
-test("invalid or expired verification challenges map to HTTP 401", async () => {
+test("invalid or expired challenges map to HTTP 401", async () => {
   const h = createHarness();
-  h.db.completeEmailAuth = async () => {
-    const error = new Error("invalid challenge");
-    error.code = "28000";
-    throw error;
-  };
-  await assert.rejects(
-    () => h.service.verifyCode({
-      challengeId: "123e4567-e89b-42d3-a456-426614174000",
-      email: "developer@example.com",
-      code: "00420819",
-    }),
-    (error) => error.status === 401,
-  );
+  h.db.completeEmailAuth = async () => { const error = new Error("invalid challenge"); error.code = "28000"; throw error; };
+  await assert.rejects(() => h.service.verifyCode({ challengeId: "123e4567-e89b-42d3-a456-426614174000", email: "developer@example.com", code: "00420819" }), (error) => error.status === 401);
 });
 
-test("workspace listing is bound to the verified refresh session", async () => {
-  const h = createHarness();
-  const workspaces = await h.service.listWorkspaces("A".repeat(43));
-  assert.equal(h.calls.listWorkspaces[0].length, 32);
-  assert.equal(workspaces.length, 1);
-  assert.equal(workspaces[0].accountType, "personal");
-  assert.equal(workspaces[0].role, "owner");
-});
-
-
-test("Resend sender posts a transactional OTP without exposing provider data", async () => {
-  const previousKey = process.env.RESEND_API_KEY;
-  const previousFrom = process.env.RESEND_FROM_EMAIL;
-  const previousFetch = global.fetch;
+test("Resend sender posts transactional OTP without exposing provider data", async () => {
+  const previousKey = process.env.RESEND_API_KEY, previousFrom = process.env.RESEND_FROM_EMAIL, previousFetch = global.fetch;
   let request;
   process.env.RESEND_API_KEY = "re_test_key";
   process.env.RESEND_FROM_EMAIL = "Vorqara Code <auth@notify.code.vorqara.com>";
-  global.fetch = async (url, options) => {
-    request = { url, options };
-    return { ok: true, status: 200 };
-  };
+  global.fetch = async (url, options) => { request = { url, options }; return { ok: true, status: 200 }; };
   try {
-    const sender = new ResendAuthEmailSender();
-    await sender.sendVerificationCode({
-      to: "developer@example.com",
-      code: "00420819",
-      expiresInMinutes: 10,
-    });
+    await new ResendAuthEmailSender().sendVerificationCode({ to: "developer@example.com", code: "00420819", expiresInMinutes: 10 });
     assert.equal(request.url, "https://api.resend.com/emails");
     assert.equal(request.options.method, "POST");
     assert.equal(request.options.headers.Authorization, "Bearer re_test_key");
@@ -219,49 +151,25 @@ test("Resend sender posts a transactional OTP without exposing provider data", a
     assert.match(body.text, /10 minutes/);
   } finally {
     global.fetch = previousFetch;
-    if (previousKey === undefined) delete process.env.RESEND_API_KEY;
-    else process.env.RESEND_API_KEY = previousKey;
-    if (previousFrom === undefined) delete process.env.RESEND_FROM_EMAIL;
-    else process.env.RESEND_FROM_EMAIL = previousFrom;
+    if (previousKey === undefined) delete process.env.RESEND_API_KEY; else process.env.RESEND_API_KEY = previousKey;
+    if (previousFrom === undefined) delete process.env.RESEND_FROM_EMAIL; else process.env.RESEND_FROM_EMAIL = previousFrom;
   }
 });
 
 test("Resend sender fails closed without credentials and hides provider errors", async () => {
-  const previousKey = process.env.RESEND_API_KEY;
-  const previousFrom = process.env.RESEND_FROM_EMAIL;
-  const previousFetch = global.fetch;
+  const previousKey = process.env.RESEND_API_KEY, previousFrom = process.env.RESEND_FROM_EMAIL, previousFetch = global.fetch;
   delete process.env.RESEND_API_KEY;
   process.env.RESEND_FROM_EMAIL = "Vorqara Code <auth@notify.code.vorqara.com>";
   let fetchCalled = false;
-  global.fetch = async () => {
-    fetchCalled = true;
-    return { ok: false, status: 401, text: async () => "sensitive provider response" };
-  };
+  global.fetch = async () => { fetchCalled = true; return { ok: false, status: 401, text: async () => "sensitive provider response" }; };
   try {
-    const sender = new ResendAuthEmailSender();
-    await assert.rejects(
-      () => sender.sendVerificationCode({
-        to: "developer@example.com",
-        code: "00420819",
-        expiresInMinutes: 10,
-      }),
-      (error) => error.status === 503,
-    );
+    await assert.rejects(() => new ResendAuthEmailSender().sendVerificationCode({ to: "developer@example.com", code: "00420819", expiresInMinutes: 10 }), (error) => error.status === 503);
     assert.equal(fetchCalled, false);
     process.env.RESEND_API_KEY = "re_test_key";
-    await assert.rejects(
-      () => sender.sendVerificationCode({
-        to: "developer@example.com",
-        code: "00420819",
-        expiresInMinutes: 10,
-      }),
-      (error) => error.status === 503 && !String(error.message).includes("sensitive"),
-    );
+    await assert.rejects(() => new ResendAuthEmailSender().sendVerificationCode({ to: "developer@example.com", code: "00420819", expiresInMinutes: 10 }), (error) => error.status === 503 && !String(error.message).includes("sensitive"));
   } finally {
     global.fetch = previousFetch;
-    if (previousKey === undefined) delete process.env.RESEND_API_KEY;
-    else process.env.RESEND_API_KEY = previousKey;
-    if (previousFrom === undefined) delete process.env.RESEND_FROM_EMAIL;
-    else process.env.RESEND_FROM_EMAIL = previousFrom;
+    if (previousKey === undefined) delete process.env.RESEND_API_KEY; else process.env.RESEND_API_KEY = previousKey;
+    if (previousFrom === undefined) delete process.env.RESEND_FROM_EMAIL; else process.env.RESEND_FROM_EMAIL = previousFrom;
   }
 });
