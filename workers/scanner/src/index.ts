@@ -129,7 +129,7 @@ async function api<T>(path: string, body: unknown): Promise<T> {
 async function runTool(tool: ToolName, directory: string, report: string): Promise<ToolResult> {
   try {
     if (tool === "semgrep") {
-      const result = await command("semgrep", ["scan", "--config", "p/default", "--json", "--metrics=off", "--no-git-ignore", "--disable-nosem", directory], directory);
+      const result = await command("semgrep", ["scan", "--config", "/opt/vorqara/semgrep.yml", "--json", "--metrics=off", "--no-git-ignore", "--disable-nosem", directory], directory);
       if (!result.stdout.trim()) throw new Error("Semgrep returned no JSON output");
       const parsed = parseJson(result.stdout);
       return { tool, status: "completed", findings: normalizeSemgrep(parsed) };
@@ -196,6 +196,7 @@ async function processJob(job: Job, installationToken: string): Promise<void> {
       GITHUB_INSTALLATION_TOKEN: installationToken,
     });
     if (clone.code !== 0) throw new Error("Repository checkout failed");
+    await rm(join(checkout, ".git"), { recursive: true, force: true });
     await sanitizeRepositoryTree(checkout);
     const results: ToolResult[] = [];
     for (const tool of ["semgrep", "osv-scanner", "gitleaks"] as const) {
