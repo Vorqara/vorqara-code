@@ -23,7 +23,7 @@ docker run --rm --entrypoint /bin/sh \
     set -e
     test "$status" -eq 0 -o "$status" -eq 1
     grep -q "github-pat" /tmp/gitleaks.json
-    ! grep -q "ghp_000000000000000000000000000000000000" /tmp/gitleaks.json
+    ! grep -q "ghp_ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789ab" /tmp/gitleaks.json
   '
 
 echo "All scanner fixture checks passed."
