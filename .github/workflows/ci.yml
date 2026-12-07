@@ -116,3 +116,6 @@ jobs:
           test -s /opt/vorqara/gitleaks.toml &&
           test -f /opt/vorqara/osv-scanner.toml &&
           test -d /opt/vorqara/gitleaks-ignore"
+
+      - name: Run SAST, SCA and redacted secret-detection fixture checks
+        run: bash tests/scanner-fixtures/run-scanner-fixtures.sh vorqara-code-scanner:ci
