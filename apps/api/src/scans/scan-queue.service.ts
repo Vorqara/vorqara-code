@@ -37,7 +37,7 @@ export class ScanQueueService {
       if (Number(counts?.tenant_pending ?? 0) >= 50 || Number(counts?.member_pending ?? 0) >= 5) {
         throw new HttpException("The workspace or member has reached the active scan queue limit", HttpStatus.TOO_MANY_REQUESTS);
       }
-      const requestedRef = input.requestedRef?.trim() || String(row.default_branch);
+      const requestedRef = input.requestedRef?.trim() || (row.default_branch ? String(row.default_branch) : "");
       if (!REF.test(requestedRef) || requestedRef.length > 200) {
         throw new BadRequestException("The requested branch or tag is invalid");
       }
