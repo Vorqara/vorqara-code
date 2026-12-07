@@ -7,7 +7,7 @@ FIXTURE_DIR="$(cd "$(dirname "$0")" && pwd)"
 docker run --rm --entrypoint /bin/sh \
   -v "$FIXTURE_DIR:/fixture:ro" "$IMAGE" -c '
     set -eu
-    semgrep scan --config /opt/vorqara/semgrep.yml --json --metrics=off --no-git-ignore --disable-nosem /fixture > /tmp/semgrep.json
+    semgrep scan --config p/default --config /opt/vorqara/semgrep.yml --json --metrics=off --no-git-ignore --disable-nosem /fixture > /tmp/semgrep.json
     grep -q "vorqara.security.eval-with-request-input" /tmp/semgrep.json
 
     set +e
