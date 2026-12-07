@@ -45,3 +45,16 @@ export type GithubRepository = {
   disconnectedAt: string | null;
   syncedAt: string;
 };
+
+export type ScanJob = {
+  id: string;
+  repository: string;
+  status: "queued" | "running" | "completed" | "failed" | "cancelled";
+  requestedRef: string;
+  attempts: number;
+  findingCount: number;
+  errorCode: string | null;
+  createdAt: string;
+  startedAt: string | null;
+  finishedAt: string | null;
+};
