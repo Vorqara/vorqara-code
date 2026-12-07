@@ -22,7 +22,7 @@ function cleanFinding(value: unknown): FindingInput {
   }
   const externalId = value.externalId.slice(0, 500).trim();
   const title = value.title.slice(0, 500).trim();
-  const description = typeof value.description === "string" ? value.description.slice(0, 8000) : undefined;
+  const description = typeof value.description === "string" ? value.description.slice(0, 2000) : undefined;
   const filePath = typeof value.filePath === "string" ? value.filePath.slice(0, 1000) : undefined;
   if (!externalId || !title || (filePath && (filePath.startsWith("/") || filePath.split(/[\\/]/).includes("..")))) {
     throw new BadRequestException("A scanner finding contains invalid identifiers or paths");
@@ -63,7 +63,7 @@ export class ScannerWorkerService {
     const tools = input.tools.map((item) => {
       if (!isRecord(item) || !TOOLS.includes(item.tool as ToolName) ||
           !["completed", "failed"].includes(String(item.status)) || !Array.isArray(item.findings) ||
-          item.findings.length > 5000 || seen.has(String(item.tool))) {
+          item.findings.length > 1000 || seen.has(String(item.tool))) {
         throw new BadRequestException("Each scanner must return one valid normalized result");
       }
       seen.add(String(item.tool));
