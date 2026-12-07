@@ -43,4 +43,7 @@ $$;
 REVOKE ALL ON FUNCTION app.resolve_github_installation_tenant(BIGINT) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION app.resolve_github_installation_tenant(BIGINT) TO vorqara_app;
 
+-- The API may update an installation, but cross-tenant lookup is available only through the narrow resolver.
+REVOKE SELECT ON app.github_installations FROM vorqara_app;
+
 COMMIT;
