@@ -63,7 +63,7 @@ export class ScannerWorkerService {
     const tools = input.tools.map((item) => {
       if (!isRecord(item) || !TOOLS.includes(item.tool as ToolName) ||
           !["completed", "failed"].includes(String(item.status)) || !Array.isArray(item.findings) ||
-          item.findings.length > 1000 || seen.has(String(item.tool))) {
+          item.findings.length > 250 || seen.has(String(item.tool))) {
         throw new BadRequestException("Each scanner must return one valid normalized result");
       }
       seen.add(String(item.tool));
@@ -97,16 +97,23 @@ export class ScannerWorkerService {
         );
         const scanId = scan.rows[0]?.id;
         if (!scanId) throw new Error("Scanner result record was not created");
-        for (const finding of item.findings) {
+        if (item.findings.length) {
           await run(
             `INSERT INTO app.findings
               (tenant_id, scan_id, tool, external_id, title, description, severity, file_path)
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+             SELECT $1, $2, $3, finding.external_id, finding.title,
+                    finding.description, finding.severity, finding.file_path
+             FROM jsonb_to_recordset($4::jsonb) AS finding(
+               external_id text, title text, description text, severity text, file_path text
+             )
              ON CONFLICT (scan_id, external_id) DO UPDATE SET
                title = EXCLUDED.title, description = EXCLUDED.description,
                severity = EXCLUDED.severity, file_path = EXCLUDED.file_path`,
-            [input.tenantId, scanId, item.tool, finding.externalId, finding.title,
-              finding.description ?? null, finding.severity, finding.filePath ?? null],
+            [input.tenantId, scanId, item.tool, JSON.stringify(item.findings.map((finding) => ({
+              external_id: finding.externalId, title: finding.title,
+              description: finding.description ?? null, severity: finding.severity,
+              file_path: finding.filePath ?? null,
+            })))],
           );
         }
       }
