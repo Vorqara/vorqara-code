@@ -58,3 +58,16 @@ export type ScanJob = {
   startedAt: string | null;
   finishedAt: string | null;
 };
+
+export type ScanFinding = {
+  id: string;
+  tool: "semgrep" | "osv-scanner" | "gitleaks";
+  externalId: string;
+  title: string;
+  description: string | null;
+  severity: "critical" | "high" | "medium" | "low" | "info";
+  state: "open" | "triaged" | "in_progress" | "resolved" | "false_positive";
+  filePath: string | null;
+  detectedAt: string;
+  resolvedAt: string | null;
+};
