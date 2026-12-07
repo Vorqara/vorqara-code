@@ -35,16 +35,12 @@ export class GithubAppService {
     this.slug = process.env.GITHUB_APP_SLUG ?? "";
     const encodedKey = process.env.GITHUB_APP_PRIVATE_KEY_BASE64 ?? "";
     const encodedStateSecret = process.env.GITHUB_APP_STATE_SECRET ?? "";
-    if (this.appId && !/^\d+$/.test(this.appId)) throw new Error("GITHUB_APP_ID must be numeric");
     this.privateKey = encodedKey ? Buffer.from(encodedKey, "base64").toString("utf8") : "";
     this.stateSecret = Buffer.from(encodedStateSecret, "base64");
-    if (this.stateSecret.length > 0 && this.stateSecret.length < 32) {
-      throw new Error("GITHUB_APP_STATE_SECRET must decode to at least 32 bytes");
-    }
   }
 
   private assertConfigured(): void {
-    if (!this.appId || !this.slug || !this.privateKey.includes("PRIVATE KEY") || this.stateSecret.length < 32) {
+    if (!/^\d+$/.test(this.appId) || !this.slug || !this.privateKey.includes("PRIVATE KEY") || this.stateSecret.length < 32) {
       throw new ServiceUnavailableException("GitHub App integration is not configured yet.");
     }
   }
@@ -157,13 +153,17 @@ export class GithubAppService {
     }
 
     const repositories: GithubRepository[] = [];
+    let inventoryComplete = false;
     for (let page = 1; page <= 20; page++) {
       const result = await this.github<{ repositories: GithubRepository[]; total_count: number }>(
         `https://api.github.com/installation/repositories?per_page=100&page=${page}`,
         tokenResponse.token,
       );
       repositories.push(...(result.repositories ?? []));
-      if (repositories.length >= result.total_count || (result.repositories ?? []).length < 100) break;
+      if (repositories.length >= result.total_count || (result.repositories ?? []).length < 100) {
+        inventoryComplete = true;
+        break;
+      }
     }
 
     const account = installation.account.login;
@@ -207,7 +207,7 @@ export class GithubAppService {
       }
 
       // Repositories removed from this installation are disconnected, never deleted.
-      if (seen.size > 0) {
+      if (inventoryComplete) {
         await run(
           `UPDATE app.github_repositories SET disconnected_at = now(), updated_at = now()
            WHERE tenant_id = $1 AND installation_id = $2::bigint AND disconnected_at IS NULL
