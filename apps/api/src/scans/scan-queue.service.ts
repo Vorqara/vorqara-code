@@ -83,4 +83,61 @@ export class ScanQueueService {
       }));
     });
   }
+  async findings(context: WorkspaceAuthContext, jobId: string) {
+    if (!UUID.test(jobId)) throw new BadRequestException("A valid scan job ID is required");
+    return this.db.withMembership(context.identityId, context.workspaceId, async (run) => {
+      const result = await run(
+        `SELECT f.id, f.tool, f.external_id, f.title, f.description, f.severity,
+                f.state, f.file_path, f.detected_at, f.resolved_at
+         FROM app.findings f
+         JOIN app.scans s ON s.tenant_id = f.tenant_id AND s.id = f.scan_id
+         WHERE f.tenant_id = $1 AND s.scan_job_id = $2
+         ORDER BY CASE f.severity
+           WHEN 'critical' THEN 1 WHEN 'high' THEN 2 WHEN 'medium' THEN 3
+           WHEN 'low' THEN 4 ELSE 5 END, f.detected_at DESC
+         LIMIT 1000`,
+        [context.workspaceId, jobId],
+      );
+      return result.rows.map((row) => ({
+        id: String(row.id), tool: String(row.tool), externalId: String(row.external_id),
+        title: String(row.title), description: row.description ? String(row.description) : null,
+        severity: String(row.severity), state: String(row.state),
+        filePath: row.file_path ? String(row.file_path) : null,
+        detectedAt: row.detected_at, resolvedAt: row.resolved_at,
+      }));
+    });
+  }
+
+  async triage(context: WorkspaceAuthContext, jobId: string, findingId: string, state: string) {
+    if (!["owner", "admin", "member"].includes(context.role)) {
+      throw new ForbiddenException("Viewer access cannot change finding state");
+    }
+    if (!UUID.test(jobId) || !UUID.test(findingId) ||
+        !["triaged", "in_progress", "resolved", "false_positive"].includes(state)) {
+      throw new BadRequestException("Invalid finding triage request");
+    }
+    return this.db.withMembership(context.identityId, context.workspaceId, async (run) => {
+      const updated = await run(
+        `UPDATE app.findings f
+         SET state = $4,
+             resolved_at = CASE WHEN $4 = 'resolved' THEN now() ELSE NULL END
+         FROM app.scans s
+         WHERE f.tenant_id = $1 AND f.id = $3
+           AND s.tenant_id = f.tenant_id AND s.id = f.scan_id
+           AND s.scan_job_id = $2
+         RETURNING f.id, f.state, f.resolved_at`,
+        [context.workspaceId, jobId, findingId, state],
+      );
+      const row = updated.rows[0];
+      if (!row) throw new NotFoundException("Finding not found in this scan");
+      await run(
+        `INSERT INTO app.audit_log (tenant_id, actor_id, action, detail)
+         VALUES ($1, $2, 'finding.state_changed',
+           jsonb_build_object('finding_id', $3::text, 'scan_job_id', $4::text, 'state', $5))`,
+        [context.workspaceId, context.identityId, findingId, jobId, state],
+      );
+      return { id: String(row.id), state: String(row.state), resolvedAt: row.resolved_at };
+    });
+  }
+
 }
