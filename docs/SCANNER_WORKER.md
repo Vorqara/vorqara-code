@@ -59,7 +59,7 @@ identifier, title, description, severity and relative file path. Gitleaks
 runs with full redaction, and the worker deliberately discards secret/match
 values. Raw scanner output is not uploaded or persisted.
 
-A queued scan is not a successful scan. The job becomes completed only after
+A queued scan is not a successful scan. Suspended installations and removed repositories are excluded from new claims; their queued/running jobs are failed by verified lifecycle webhooks. The job becomes completed only after
 all three tools return parseable reports and the API accepts the results. If a
 tool fails, the job is marked failed and no successful result is implied.
 
