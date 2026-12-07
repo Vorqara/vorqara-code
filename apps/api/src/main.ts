@@ -28,7 +28,10 @@ async function bootstrap(): Promise<void> {
     bodyParser: false,
   });
 
-  // Scanner results are bounded and normalized, but larger than the default 100kb JSON limit.\n  app.use(json({ limit: "8mb" }));\n\n  app.enableCors({
+  // Scanner results are bounded and normalized, but larger than the default 100kb JSON limit.
+  app.use(json({ limit: "8mb" }));
+
+  app.enableCors({
     origin: allowedOrigins(),
     credentials: true,
     methods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
