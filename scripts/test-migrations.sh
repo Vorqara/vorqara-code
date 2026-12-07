@@ -13,5 +13,6 @@ psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f migrations/0006_email_auth_challenges
 psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f migrations/0007_email_sessions_and_personal_provisioning.sql
 psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f migrations/0008_active_workspace_selection.sql
 psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f migrations/tests/0002_assertions.sql
+psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f migrations/tests/0008_active_workspace_selection.sql
 
-echo "Database migration and tenant RLS smoke tests passed."
+echo "Database migration, tenant isolation and workspace-selection tests passed."
