@@ -8,6 +8,13 @@ process.env.GITHUB_APP_STATE_SECRET = Buffer.from("vorqara-code-test-state-secre
 
 const { GithubAppService } = require("../apps/api/dist/integrations/github-app.service.js");
 
+function createService() {
+  const db = {
+    withMembership: async (_identityId, _workspaceId, fn) => fn(async () => ({ rows: [], rowCount: 1 })),
+  };
+  return new GithubAppService(db);
+}
+
 const context = {
   identityId: "123e4567-e89b-42d3-a456-426614174001",
   workspaceId: "123e4567-e89b-42d3-a456-426614174002",
@@ -17,9 +24,9 @@ const context = {
   sessionExpiresAt: new Date(Date.now() + 60_000),
 };
 
-test("GitHub install URL contains signed, workspace-bound, expiring state", () => {
-  const service = new GithubAppService({});
-  const result = service.getInstallUrl(context);
+test("GitHub install URL contains signed, workspace-bound, expiring state", async () => {
+  const service = createService();
+  const result = await service.getInstallUrl(context);
   const url = new URL(result.url);
   assert.equal(url.hostname, "github.com");
   assert.equal(url.pathname, "/apps/vorqara-code/installations/new");
@@ -31,9 +38,9 @@ test("GitHub install URL contains signed, workspace-bound, expiring state", () =
   assert.ok(verified.expiresAt > Date.now());
 });
 
-test("GitHub install state rejects tampering", () => {
+test("GitHub install state rejects tampering", async () => {
   const service = new GithubAppService({});
-  const state = new URL(service.getInstallUrl(context).url).searchParams.get("state");
+  const state = new URL((await service.getInstallUrl(context)).url).searchParams.get("state");
   assert.ok(state);
   const [payload, signature] = state.split(".");
   assert.ok(payload && signature);
@@ -42,9 +49,9 @@ test("GitHub install state rejects tampering", () => {
   assert.throws(() => service.verifyState(payload + "." + bytes.toString("base64url")));
 });
 
-test("GitHub installation is restricted to workspace owners and admins", () => {
+test("GitHub installation is restricted to workspace owners and admins", async () => {
   const service = new GithubAppService({});
-  assert.throws(
+  await assert.rejects(
     () => service.getInstallUrl({ ...context, role: "member" }),
     (error) => error.status === 403,
   );
