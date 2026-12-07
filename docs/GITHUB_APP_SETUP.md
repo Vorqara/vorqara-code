@@ -90,3 +90,21 @@ vertical slice. The following remain required before public beta:
 
 Installation tokens are short-lived credentials. Never log, persist, or expose
 them to the browser.
+
+
+## Signed lifecycle webhooks
+
+Configure the GitHub App webhook URL as `https://YOUR_API_HOST/api/integrations/github/webhook`
+and set a separate random webhook secret in `GITHUB_WEBHOOK_SECRET` (at least
+32 bytes). Subscribe to **Installation** and **Installation repositories** events.
+The API verifies `X-Hub-Signature-256` against the exact raw request body using
+constant-time comparison, records delivery IDs and payload hashes for replay
+protection/audit, and marks installations or repositories disconnected when
+GitHub reports suspension, deletion or repository removal. Repeated delivery
+IDs are idempotent.
+
+Repository additions are not silently imported by a webhook; an owner/admin
+must refresh the repository inventory through the authenticated integration
+flow. Webhook sender information is retained for audit, but it is not yet a
+cryptographic link between a GitHub user and a Vorqara identity. Complete that
+account-linking/installation-actor review before external beta.
