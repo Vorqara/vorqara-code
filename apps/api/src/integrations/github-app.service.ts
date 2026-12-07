@@ -98,6 +98,23 @@ export class GithubAppService {
     return unsigned + "." + signer.sign(this.privateKey).toString("base64url");
   }
 
+  async createInstallationAccessToken(installationId: string): Promise<string> {
+    this.assertConfigured();
+    if (!/^\\d{1,18}$/.test(installationId) || BigInt(installationId) <= 0n) {
+      throw new BadRequestException("Invalid GitHub installation ID");
+    }
+    const response = await this.github<{ token: string; expires_at: string }>(
+      `https://api.github.com/app/installations/${installationId}/access_tokens`,
+      this.createAppJwt(),
+      "POST",
+    );
+    if (!response.token || !response.expires_at ||
+        new Date(response.expires_at).getTime() <= Date.now()) {
+      throw new ServiceUnavailableException("GitHub did not issue a valid temporary installation token");
+    }
+    return response.token;
+  }
+
   private async github<T>(url: string, token: string, method = "GET"): Promise<T> {
     const response = await fetch(url, {
       method,
@@ -189,20 +206,32 @@ export class GithubAppService {
             !/^https:\/\/github\.com\/[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(repository.html_url)) continue;
         const repositoryId = String(repository.id);
         seen.add(repositoryId);
+        const remoteUrl = `https://github.com/${repository.full_name}.git`;
+        const localRepository = await run(
+          `INSERT INTO app.repositories (tenant_id, name, remote_url)
+           VALUES ($1, $2, $3)
+           ON CONFLICT (tenant_id, remote_url) DO UPDATE SET name = EXCLUDED.name
+           RETURNING id`,
+          [context.workspaceId, repository.full_name, remoteUrl],
+        );
+        const scanRepositoryId = localRepository.rows[0]?.id;
+        if (typeof scanRepositoryId !== "string") {
+          throw new InternalServerErrorException("Repository inventory could not be linked to the scan catalogue");
+        }
         await run(
           `INSERT INTO app.github_repositories
-            (tenant_id, installation_id, github_repository_id, owner_login, name, full_name,
-             html_url, default_branch, visibility, archived, fork, pushed_at, synced_at,
-             disconnected_at, updated_at)
-           VALUES ($1, $2::bigint, $3::bigint, $4, $5, $6, $7, $8, $9, $10, $11, $12, now(), NULL, now())
+            (tenant_id, installation_id, github_repository_id, scan_repository_id,
+             owner_login, name, full_name, html_url, default_branch, visibility,
+             archived, fork, pushed_at, synced_at, disconnected_at, updated_at)
+           VALUES ($1, $2::bigint, $3::bigint, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, now(), NULL, now())
            ON CONFLICT (tenant_id, github_repository_id) DO UPDATE SET
-             installation_id = EXCLUDED.installation_id, owner_login = EXCLUDED.owner_login,
-             name = EXCLUDED.name, full_name = EXCLUDED.full_name, html_url = EXCLUDED.html_url,
-             default_branch = EXCLUDED.default_branch, visibility = EXCLUDED.visibility,
-             archived = EXCLUDED.archived, fork = EXCLUDED.fork, pushed_at = EXCLUDED.pushed_at,
-             synced_at = now(), disconnected_at = NULL, updated_at = now()`,
-          [context.workspaceId, input.installationId, repositoryId, repository.owner.login,
-            repository.name, repository.full_name, repository.html_url,
+             installation_id = EXCLUDED.installation_id, scan_repository_id = EXCLUDED.scan_repository_id,
+             owner_login = EXCLUDED.owner_login, name = EXCLUDED.name, full_name = EXCLUDED.full_name,
+             html_url = EXCLUDED.html_url, default_branch = EXCLUDED.default_branch,
+             visibility = EXCLUDED.visibility, archived = EXCLUDED.archived, fork = EXCLUDED.fork,
+             pushed_at = EXCLUDED.pushed_at, synced_at = now(), disconnected_at = NULL, updated_at = now()`,
+          [context.workspaceId, input.installationId, repositoryId, scanRepositoryId,
+            repository.owner.login, repository.name, repository.full_name, repository.html_url,
             repository.default_branch || "main", repository.visibility || (repository.private ? "private" : "public"),
             repository.archived, repository.fork, repository.pushed_at],
         );
