@@ -1,4 +1,4 @@
-import { BadRequestException, ForbiddenException, Injectable, NotFoundException, TooManyRequestsException } from "@nestjs/common";
+import { BadRequestException, ForbiddenException, Injectable, NotFoundException, HttpException, HttpStatus } from "@nestjs/common";
 import { DatabaseService } from "../database/database.service";
 import { WorkspaceAuthContext } from "../auth/workspace-auth.guard";
 
@@ -35,7 +35,7 @@ export class ScanQueueService {
       );
       const counts = pending.rows[0];
       if (Number(counts?.tenant_pending ?? 0) >= 50 || Number(counts?.member_pending ?? 0) >= 5) {
-        throw new TooManyRequestsException("The workspace or member has reached the active scan queue limit");
+        throw new HttpException("The workspace or member has reached the active scan queue limit", HttpStatus.TOO_MANY_REQUESTS);
       }
       const requestedRef = input.requestedRef?.trim() || String(row.default_branch);
       if (!REF.test(requestedRef) || requestedRef.length > 200) {
