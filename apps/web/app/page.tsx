@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import type { FormEvent } from "react";
-import { apiFetch, type AuthSession, type Workspace, type GithubRepository } from "../lib/api";
+import { apiFetch, type AuthSession, type Workspace, type GithubRepository, type ScanJob } from "../lib/api";
 
 type View = "checking" | "email" | "code" | "workspaces" | "dashboard";
 
@@ -39,7 +39,7 @@ export default function HomePage() {
       setRepositories([]);
       setError(cause instanceof Error ? cause.message : "Repository inventory is not available yet.");
     }
-  }, []);
+  }, [loadScanJobs]);
 
   const loadWorkspaces = useCallback(async () => {
     const session = await apiFetch<AuthSession>("/api/auth/session");
