@@ -24,6 +24,13 @@ function required(name: string): string {
   return value;
 }
 function severity(value: unknown): Finding["severity"] {
+  const numeric = typeof value === "number" ? value : typeof value === "string" ? Number(value) : Number.NaN;
+  if (Number.isFinite(numeric) && numeric > 0) {
+    if (numeric >= 9) return "critical";
+    if (numeric >= 7) return "high";
+    if (numeric >= 4) return "medium";
+    return "low";
+  }
   const v = String(value ?? "").toLowerCase();
   if (v.includes("critical")) return "critical";
   if (v.includes("high") || v === "error") return "high";
@@ -46,7 +53,7 @@ function hash(value: string): string {
 }
 function normalizeSemgrep(value: unknown): Finding[] {
   if (!value || typeof value !== "object" || !Array.isArray((value as { results?: unknown }).results)) return [];
-  return (value as { results: Record<string, unknown>[] }).results.slice(0, 500).map((item) => {
+  return (value as { results: Record<string, unknown>[] }).results.slice(0, 250).map((item) => {
     const extra = (item.extra && typeof item.extra === "object" ? item.extra : {}) as Record<string, unknown>;
     const start = (item.start && typeof item.start === "object" ? item.start : {}) as Record<string, unknown>;
     const check = String(item.check_id ?? "semgrep");
@@ -77,11 +84,11 @@ function normalizeOsv(value: unknown): Finding[] {
         findings.push({
           externalId: hash(`${id}|${packageInfo.name ?? ""}|${source.path ?? ""}`),
           title: `${id}: ${String(packageInfo.name ?? "Dependency")}`.slice(0, 500),
-          description: details.slice(0, 2000),
+          description: details.slice(0, 500),
           severity: severity(db.severity ?? (Array.isArray(vuln.severity) ? (vuln.severity[0] as Record<string, unknown> | undefined)?.score : "info")),
           ...(safePath(source.path) ? { filePath: safePath(source.path) } : {}),
         });
-        if (findings.length >= 500) return findings;
+        if (findings.length >= 250) return findings;
       }
     }
   }
@@ -89,7 +96,7 @@ function normalizeOsv(value: unknown): Finding[] {
 }
 function normalizeGitleaks(value: unknown): Finding[] {
   if (!Array.isArray(value)) return [];
-  return value.slice(0, 500).map((item) => {
+  return value.slice(0, 250).map((item) => {
     const row = item as Record<string, unknown>;
     const rule = String(row.RuleID ?? "secret-detection");
     const path = safePath(row.File);
