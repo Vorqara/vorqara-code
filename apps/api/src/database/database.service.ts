@@ -152,6 +152,15 @@ export class DatabaseService implements OnModuleInit, OnModuleDestroy {
   }
 
 
+  /** Resolve the tenant for a signed GitHub webhook without exposing cross-tenant rows. */
+  async resolveGithubInstallationTenant(installationId: string): Promise<string | null> {
+    const result = await this.pool.query<{ tenant_id: string | null }>(
+      "SELECT app.resolve_github_installation_tenant($1::bigint) AS tenant_id",
+      [installationId],
+    );
+    return result.rows[0]?.tenant_id ?? null;
+  }
+
   /** Claim one queued job through the narrowly scoped SECURITY DEFINER function. */
   async claimScanJob(workerId: string, leaseSeconds = 300): Promise<Record<string, unknown> | null> {
     const result = await this.pool.query(
