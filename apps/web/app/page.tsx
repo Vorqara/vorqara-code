@@ -14,15 +14,27 @@ export default function HomePage() {
   const [workspaces, setWorkspaces] = useState<Workspace[]>([]);
   const [activeWorkspace, setActiveWorkspace] = useState<Workspace | null>(null);
   const [repositories, setRepositories] = useState<GithubRepository[]>([]);
+  const [scanJobs, setScanJobs] = useState<ScanJob[]>([]);
+  const [startingScan, setStartingScan] = useState<string | null>(null);
   const [identityId, setIdentityId] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
 
+  const loadScanJobs = useCallback(async () => {
+    try {
+      const result = await apiFetch<ScanJob[]>("/api/scans");
+      setScanJobs(result);
+    } catch {
+      setScanJobs([]);
+    }
+  }, []);
+
   const loadRepositories = useCallback(async () => {
     try {
       const result = await apiFetch<GithubRepository[]>("/api/integrations/github/repositories");
       setRepositories(result);
+      await loadScanJobs();
     } catch (cause) {
       setRepositories([]);
       setError(cause instanceof Error ? cause.message : "Repository inventory is not available yet.");
@@ -113,6 +125,22 @@ export default function HomePage() {
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Unable to select this workspace.");
     } finally { setBusy(false); }
+  }
+
+  async function requestScan(repository: GithubRepository) {
+    setStartingScan(repository.id); setError(""); setNotice("");
+    try {
+      const job = await apiFetch<ScanJob>("/api/scans", {
+        method: "POST",
+        body: JSON.stringify({ githubRepositoryId: repository.id }),
+      });
+      setNotice(`Scan request queued for ${repository.fullName} (${job.requestedRef}). The scanning worker is not yet enabled, so no analysis has run yet.`);
+      await loadScanJobs();
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Unable to queue this scan.");
+    } finally {
+      setStartingScan(null);
+    }
   }
 
   async function connectGitHub() {
@@ -244,7 +272,34 @@ export default function HomePage() {
                           <strong>{repository.fullName}</strong>
                           <span>{repository.visibility} · {repository.defaultBranch} · {repository.archived ? "Archived" : "Active"}</span>
                         </span>
-                        <a className="workspace-state" href={repository.htmlUrl} target="_blank" rel="noreferrer">Open ↗</a>
+                        <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
+                          <button className="secondary-button" type="button"
+                            onClick={() => void requestScan(repository)}
+                            disabled={busy || startingScan !== null || repository.archived || Boolean(repository.disconnectedAt) || activeWorkspace.role === "viewer"}>
+                            {startingScan === repository.id ? "Queueing…" : "Request scan"}
+                          </button>
+                          <a className="workspace-state" href={repository.htmlUrl} target="_blank" rel="noreferrer">Open ↗</a>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+              <div style={{ borderTop: "1px solid rgba(148,163,184,.2)", paddingTop: 18, marginTop: 18 }}>
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10 }}>
+                  <strong>Scan activity</strong><span className="workspace-state">{scanJobs.length} recent</span>
+                </div>
+                {scanJobs.length === 0 ? (
+                  <p className="muted" style={{ marginTop: 12 }}>No scan requests yet. Request a scan from a connected repository to add it to the queue.</p>
+                ) : (
+                  <div className="workspace-list" style={{ marginTop: 12 }}>
+                    {scanJobs.map((job) => (
+                      <div className="workspace-card" key={job.id} style={{ display: "flex", justifyContent: "space-between", gap: 12 }}>
+                        <span className="workspace-details" style={{ minWidth: 0 }}>
+                          <strong>{job.repository}</strong>
+                          <span>{job.requestedRef} · {new Date(job.createdAt).toLocaleString()}</span>
+                        </span>
+                        <span className="workspace-state">{job.status} · {job.findingCount} findings</span>
                       </div>
                     ))}
                   </div>
