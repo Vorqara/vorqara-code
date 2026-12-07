@@ -151,6 +151,16 @@ export class DatabaseService implements OnModuleInit, OnModuleDestroy {
     } finally { client.release(discardClient); }
   }
 
+
+  /** Claim one queued job through the narrowly scoped SECURITY DEFINER function. */
+  async claimScanJob(workerId: string, leaseSeconds = 300): Promise<Record<string, unknown> | null> {
+    const result = await this.pool.query(
+      "SELECT * FROM app.claim_scan_job($1, $2)",
+      [workerId, leaseSeconds],
+    );
+    return result.rows[0] ?? null;
+  }
+
   /** Privileged internal tenant context only. Request handlers must use withMembership. */
   async withTenant<T>(tenantId: string, fn: (run: TenantQuery) => Promise<T>): Promise<T> {
     if (!UUID_PATTERN.test(tenantId)) throw new Error("A valid tenant UUID is required");
