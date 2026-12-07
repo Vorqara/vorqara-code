@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import type { FormEvent } from "react";
-import { apiFetch, type AuthSession, type Workspace, type GithubRepository, type ScanJob } from "../lib/api";
+import { apiFetch, type AuthSession, type Workspace, type GithubRepository, type ScanJob, type ScanFinding } from "../lib/api";
 
 type View = "checking" | "email" | "code" | "workspaces" | "dashboard";
 
@@ -16,6 +16,8 @@ export default function HomePage() {
   const [repositories, setRepositories] = useState<GithubRepository[]>([]);
   const [scanJobs, setScanJobs] = useState<ScanJob[]>([]);
   const [startingScan, setStartingScan] = useState<string | null>(null);
+  const [selectedJobId, setSelectedJobId] = useState<string | null>(null);
+  const [findings, setFindings] = useState<ScanFinding[]>([]);
   const [identityId, setIdentityId] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -125,6 +127,28 @@ export default function HomePage() {
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Unable to select this workspace.");
     } finally { setBusy(false); }
+  }
+
+  async function loadFindings(jobId: string) {
+    setSelectedJobId(jobId); setError("");
+    try {
+      const result = await apiFetch<ScanFinding[]>(`/api/scans/${jobId}/findings`);
+      setFindings(result);
+    } catch (cause) {
+      setFindings([]);
+      setError(cause instanceof Error ? cause.message : "Unable to load findings.");
+    }
+  }
+
+  async function updateFinding(jobId: string, findingId: string, state: ScanFinding["state"]) {
+    try {
+      await apiFetch(`/api/scans/${jobId}/findings/${findingId}`, {
+        method: "PATCH", body: JSON.stringify({ state }),
+      });
+      await loadFindings(jobId);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Unable to update finding state.");
+    }
   }
 
   async function requestScan(repository: GithubRepository) {
@@ -299,14 +323,41 @@ export default function HomePage() {
                           <strong>{job.repository}</strong>
                           <span>{job.requestedRef} · {new Date(job.createdAt).toLocaleString()}</span>
                         </span>
-                        <span className="workspace-state">{job.status} · {job.findingCount} findings</span>
+                        <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                          <span className="workspace-state">{job.status} · {job.findingCount} findings</span>
+                          {job.findingCount > 0 && <button className="secondary-button" type="button" onClick={() => void loadFindings(job.id)}>View</button>}
+                        </div>
                       </div>
                     ))}
                   </div>
                 )}
               </div>
+                {selectedJobId && (
+                  <div className="workspace-list" style={{ marginTop: 14 }}>
+                    <strong>Findings for selected scan</strong>
+                    {findings.length === 0 ? <p className="muted">No findings were returned for this scan.</p> : findings.map((finding) => (
+                      <div className="workspace-card" key={finding.id} style={{ display: "block" }}>
+                        <div style={{ display: "flex", justifyContent: "space-between", gap: 10 }}>
+                          <strong>{finding.title}</strong>
+                          <span className="workspace-state">{finding.severity} · {finding.state}</span>
+                        </div>
+                        {finding.filePath && <span className="muted">{finding.filePath}</span>}
+                        {finding.description && <p className="muted">{finding.description}</p>}
+                        <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                          {(["triaged", "in_progress", "resolved", "false_positive"] as const).map((state) => (
+                            <button className="secondary-button" key={state} type="button"
+                              disabled={activeWorkspace.role === "viewer" || finding.state === state}
+                              onClick={() => void updateFinding(selectedJobId, finding.id, state)}>
+                              {state.replace("_", " ")}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
               <div className="workspace-next" style={{ marginTop: 18 }}>
-                <span className="status-dot" /><span>Repository inventory is connected. Security scan execution is the next delivery stage.</span>
+                <span className="status-dot" /><span>Scan requests are queued for the isolated worker. Results appear here after the worker is configured and completes analysis.</span>
               </div>
               {notice && <div className="notice-message">{notice}</div>}
               <button className="secondary-button signout-button" type="button" onClick={signOut} disabled={busy}>Sign out</button>
