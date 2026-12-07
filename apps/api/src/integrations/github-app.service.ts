@@ -144,6 +144,7 @@ export class GithubAppService {
         !["User", "Organization", "Enterprise"].includes(installation.account.type)) {
       throw new ForbiddenException("GitHub installation details could not be verified");
     }
+    const verifiedAccount = installation.account;
     const tokenResponse = await this.github<{ token: string; expires_at: string }>(
       `https://api.github.com/app/installations/${input.installationId}/access_tokens`, jwt, "POST",
     );
@@ -166,8 +167,8 @@ export class GithubAppService {
       }
     }
 
-    const account = installation.account.login;
-    const accountType = installation.account.type;
+    const account = verifiedAccount.login;
+    const accountType = verifiedAccount.type;
     await this.db.withMembership(context.identityId, context.workspaceId, async (run) => {
       await run(
         `INSERT INTO app.github_installations
