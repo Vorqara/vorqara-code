@@ -39,7 +39,7 @@ test("GitHub install URL contains signed, workspace-bound, expiring state", asyn
 });
 
 test("GitHub install state rejects tampering", async () => {
-  const service = new GithubAppService({});
+  const service = createService();
   const state = new URL((await service.getInstallUrl(context)).url).searchParams.get("state");
   assert.ok(state);
   const [payload, signature] = state.split(".");
@@ -50,7 +50,7 @@ test("GitHub install state rejects tampering", async () => {
 });
 
 test("GitHub installation is restricted to workspace owners and admins", async () => {
-  const service = new GithubAppService({});
+  const service = createService();
   await assert.rejects(
     () => service.getInstallUrl({ ...context, role: "member" }),
     (error) => error.status === 403,
@@ -58,7 +58,7 @@ test("GitHub installation is restricted to workspace owners and admins", async (
 });
 
 test("GitHub installation token rejects malformed installation IDs before network access", async () => {
-  const service = new GithubAppService({});
+  const service = createService();
   await assert.rejects(
     () => service.createInstallationAccessToken("not-a-number"),
     (error) => error.status === 400,
