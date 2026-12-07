@@ -75,8 +75,10 @@ BEGIN
 END;
 $$;
 
+GRANT CREATE ON SCHEMA app TO vorqara_worker_executor;
 REVOKE ALL ON FUNCTION app.claim_scan_job(TEXT, INTEGER) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION app.claim_scan_job(TEXT, INTEGER) TO vorqara_app;
 ALTER FUNCTION app.claim_scan_job(TEXT, INTEGER) OWNER TO vorqara_worker_executor;
+REVOKE CREATE ON SCHEMA app FROM vorqara_worker_executor;
 
 COMMIT;
