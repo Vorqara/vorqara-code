@@ -7,5 +7,6 @@ import { GithubAppService } from "./github-app.service";
   imports: [AuthModule],
   controllers: [GithubIntegrationController],
   providers: [GithubAppService],
+  exports: [GithubAppService],
 })
 export class GithubIntegrationModule {}
