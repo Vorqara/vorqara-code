@@ -1,5 +1,5 @@
 import {
-  BadRequestException, Controller, Get, Query, Res, UseGuards,
+  BadRequestException, Controller, Get, HttpCode, Post, Query, Res, UseGuards,
 } from "@nestjs/common";
 import type { Response } from "express";
 import { CurrentWorkspace } from "../auth/current-workspace.decorator";
@@ -37,6 +37,12 @@ export class GithubIntegrationController {
     destination.searchParams.set("github", "connected");
     destination.searchParams.set("repositories", String(result.repositoryCount));
     response.redirect(303, destination.toString());
+  }
+
+  @Post("repositories/refresh")
+  @HttpCode(200)
+  refreshRepositories(@CurrentWorkspace() context: WorkspaceAuthContext) {
+    return this.github.refreshRepositories(context);
   }
 
   @Get("repositories")
