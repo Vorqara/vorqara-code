@@ -133,10 +133,6 @@ export class AiSecurityIntelligenceService {
     });
     if (!finding) throw new ServiceUnavailableException("Finding is not available in the active workspace");
 
-    const apiKey = process.env.AI_API_KEY;
-    const model = process.env.AI_MODEL;
-    if (!apiKey || !model) throw new ServiceUnavailableException("AI provider is not configured; scanning and triage remain available");
-    const baseUrl = (process.env.AI_API_BASE_URL || "https://api.openai.com/v1").replace(/\/$/, "");
     let result: Intelligence;
     try {
       const response = await fetch(`${baseUrl}/chat/completions`, {
