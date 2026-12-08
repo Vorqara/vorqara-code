@@ -29,6 +29,9 @@ export class GithubAppService {
   private readonly slug: string;
   private readonly privateKey: string;
   private readonly stateSecret: Buffer;
+  private readonly oauthClientId: string;
+  private readonly oauthClientSecret: string;
+  private readonly oauthCallbackUrl: string;
 
   constructor(private readonly db: DatabaseService) {
     this.appId = process.env.GITHUB_APP_ID ?? "";
@@ -37,11 +40,26 @@ export class GithubAppService {
     const encodedStateSecret = process.env.GITHUB_APP_STATE_SECRET ?? "";
     this.privateKey = encodedKey ? Buffer.from(encodedKey, "base64").toString("utf8") : "";
     this.stateSecret = Buffer.from(encodedStateSecret, "base64");
+    this.oauthClientId = process.env.GITHUB_APP_CLIENT_ID ?? "";
+    this.oauthClientSecret = process.env.GITHUB_APP_CLIENT_SECRET ?? "";
+    this.oauthCallbackUrl = process.env.GITHUB_APP_OAUTH_CALLBACK_URL ?? "";
   }
 
   private assertConfigured(): void {
     if (!/^\d+$/.test(this.appId) || !this.slug || !this.privateKey.includes("PRIVATE KEY") || this.stateSecret.length < 32) {
       throw new ServiceUnavailableException("GitHub App integration is not configured yet.");
+    }
+  }
+
+  private assertOAuthConfigured(): void {
+    this.assertConfigured();
+    let callback: URL;
+    try { callback = new URL(this.oauthCallbackUrl); } catch {
+      throw new ServiceUnavailableException("GitHub App OAuth callback URL is not configured");
+    }
+    if (!this.oauthClientId || !this.oauthClientSecret ||
+        (callback.protocol !== "https:" && !(callback.protocol === "http:" && callback.hostname === "localhost"))) {
+      throw new ServiceUnavailableException("GitHub App OAuth credentials and an HTTPS callback URL must be configured");
     }
   }
 
@@ -82,7 +100,7 @@ export class GithubAppService {
   }
 
   async getInstallUrl(context: WorkspaceAuthContext): Promise<{ url: string }> {
-    this.assertConfigured();
+    this.assertOAuthConfigured();
     if (context.role !== "owner" && context.role !== "admin") throw new ForbiddenException("Workspace owner or admin access is required");
     const created = this.createState(context);
     await this.db.withMembership(context.identityId, context.workspaceId, async (run) => {
@@ -98,6 +116,140 @@ export class GithubAppService {
       );
     });
     return { url: `https://github.com/apps/${encodeURIComponent(this.slug)}/installations/new?state=${encodeURIComponent(created.state)}` };
+  }
+
+  async beginInstallationAuthorization(context: WorkspaceAuthContext, input: {
+    installationId: string; setupAction: string; setupState: string;
+  }): Promise<{ url: string; codeVerifier: string }> {
+    this.assertOAuthConfigured();
+    if (context.role !== "owner" && context.role !== "admin") {
+      throw new ForbiddenException("Workspace owner or admin access is required");
+    }
+    if (!/^\\d{1,18}$/.test(input.installationId) || BigInt(input.installationId) <= 0n ||
+        (input.setupAction !== "install" && input.setupAction !== "update")) {
+      throw new BadRequestException("GitHub installation details are invalid");
+    }
+    const setup = this.verifyState(input.setupState);
+    if (setup.identityId !== context.identityId || setup.workspaceId !== context.workspaceId) {
+      throw new ForbiddenException("GitHub setup was started from a different account or workspace");
+    }
+    const pending = await this.db.withMembership(context.identityId, context.workspaceId, async (run) => {
+      const result = await run(
+        `SELECT 1 FROM app.github_setup_states
+         WHERE tenant_id = $1 AND identity_id = $2 AND nonce_hash = $3
+           AND expires_at > now() AND consumed_at IS NULL`,
+        [context.workspaceId, context.identityId, createHash("sha256").update(setup.nonce).digest()],
+      );
+      return result.rowCount === 1;
+    });
+    if (!pending) throw new BadRequestException("GitHub setup state has expired or has already been used");
+
+    const codeVerifier = randomBytes(32).toString("base64url");
+    const codeChallenge = createHash("sha256").update(codeVerifier).digest("base64url");
+    const oauthPayload = Buffer.from(JSON.stringify({
+      identityId: context.identityId,
+      workspaceId: context.workspaceId,
+      installationId: input.installationId,
+      setupAction: input.setupAction,
+      setupState: input.setupState,
+      expiresAt: Date.now() + 10 * 60 * 1000,
+    })).toString("base64url");
+    const oauthSignature = createHmac("sha256", this.stateSecret).update(oauthPayload).digest("base64url");
+    const oauthState = oauthPayload + "." + oauthSignature;
+    const authorize = new URL("https://github.com/login/oauth/authorize");
+    authorize.searchParams.set("client_id", this.oauthClientId);
+    authorize.searchParams.set("redirect_uri", this.oauthCallbackUrl);
+    authorize.searchParams.set("state", oauthState);
+    authorize.searchParams.set("code_challenge", codeChallenge);
+    authorize.searchParams.set("code_challenge_method", "S256");
+    authorize.searchParams.set("allow_signup", "false");
+    return { url: authorize.toString(), codeVerifier };
+  }
+
+  async completeInstallationAuthorization(context: WorkspaceAuthContext, input: {
+    code: string; state: string; codeVerifier: string;
+  }): Promise<{ connected: true; account: string; repositoryCount: number }> {
+    this.assertOAuthConfigured();
+    if (context.role !== "owner" && context.role !== "admin") {
+      throw new ForbiddenException("Workspace owner or admin access is required");
+    }
+    if (!input.code || input.code.length > 2048 || !input.state || input.state.length > 4096 ||
+        !/^[A-Za-z0-9_-]{40,60}$/.test(input.codeVerifier)) {
+      throw new BadRequestException("GitHub authorization response is invalid");
+    }
+    const parts = input.state.split(".");
+    if (parts.length !== 2 || !parts[0] || !parts[1]) throw new BadRequestException("Invalid GitHub authorization state");
+    const expected = createHmac("sha256", this.stateSecret).update(parts[0]).digest();
+    const supplied = Buffer.from(parts[1], "base64url");
+    if (supplied.length !== expected.length || !timingSafeEqual(supplied, expected)) {
+      throw new BadRequestException("GitHub authorization state is invalid");
+    }
+    let oauth: {
+      identityId?: unknown; workspaceId?: unknown; installationId?: unknown;
+      setupAction?: unknown; setupState?: unknown; expiresAt?: unknown;
+    };
+    try {
+      oauth = JSON.parse(Buffer.from(parts[0], "base64url").toString("utf8"));
+    } catch { throw new BadRequestException("GitHub authorization state is invalid"); }
+    if (oauth.identityId !== context.identityId || oauth.workspaceId !== context.workspaceId ||
+        typeof oauth.installationId !== "string" || !/^\\d{1,18}$/.test(oauth.installationId) ||
+        (oauth.setupAction !== "install" && oauth.setupAction !== "update") ||
+        typeof oauth.setupState !== "string" || typeof oauth.expiresAt !== "number" ||
+        oauth.expiresAt <= Date.now()) {
+      throw new ForbiddenException("GitHub authorization state is expired or belongs to a different workspace");
+    }
+
+    const tokenResponse = await fetch("https://github.com/login/oauth/access_token", {
+      method: "POST",
+      headers: { Accept: "application/json", "Content-Type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({
+        client_id: this.oauthClientId,
+        client_secret: this.oauthClientSecret,
+        code: input.code,
+        redirect_uri: this.oauthCallbackUrl,
+        code_verifier: input.codeVerifier,
+      }),
+      signal: AbortSignal.timeout(15000),
+    });
+    if (!tokenResponse.ok) throw new ServiceUnavailableException("GitHub authorization could not be completed");
+    const tokenData = await tokenResponse.json() as { access_token?: unknown; error?: unknown };
+    if (typeof tokenData.access_token !== "string" || !tokenData.access_token.startsWith("ghu_")) {
+      throw new ForbiddenException("GitHub did not issue a valid user authorization token");
+    }
+    const userToken = tokenData.access_token;
+    const actor = await this.github<{ id: number; login: string }>("https://api.github.com/user", userToken);
+    if (!Number.isSafeInteger(actor.id) || actor.id <= 0 || !actor.login || actor.login.length > 255) {
+      throw new ForbiddenException("GitHub user identity could not be verified");
+    }
+
+    let installationAccessible = false;
+    let checkedAllInstallations = false;
+    for (let page = 1; page <= 20; page++) {
+      const result = await this.github<{ total_count: number; installations: Array<{ id: number }> }>(
+        `https://api.github.com/user/installations?per_page=100&page=${page}`, userToken,
+      );
+      if ((result.installations ?? []).some((item) => String(item.id) === oauth.installationId)) {
+        installationAccessible = true;
+        break;
+      }
+      if ((result.installations ?? []).length < 100 || (result.installations ?? []).length >= result.total_count) {
+        checkedAllInstallations = true;
+        break;
+      }
+    }
+    if (!installationAccessible) {
+      if (!checkedAllInstallations) {
+        throw new ServiceUnavailableException("GitHub installation ownership could not be fully verified; please retry");
+      }
+      throw new ForbiddenException("The authorizing GitHub user does not have access to this installation");
+    }
+
+    return this.completeInstallation(context, {
+      installationId: oauth.installationId,
+      setupAction: oauth.setupAction,
+      state: oauth.setupState,
+      githubActor: { id: actor.id, login: actor.login },
+    });
   }
 
   private createAppJwt(): string {
@@ -152,6 +304,7 @@ export class GithubAppService {
 
   async completeInstallation(context: WorkspaceAuthContext, input: {
     installationId: string; setupAction: string; state: string;
+    githubActor: { id: number; login: string };
   }): Promise<{ connected: true; account: string; repositoryCount: number }> {
     this.assertConfigured();
     if (context.role !== "owner" && context.role !== "admin") throw new ForbiddenException("Workspace owner or admin access is required");
@@ -278,8 +431,10 @@ export class GithubAppService {
       await run(
         `INSERT INTO app.audit_log (tenant_id, actor_id, action, detail)
          VALUES ($1, $2, 'github.installation.connected',
-           jsonb_build_object('installation_id', $3::text, 'account', $4, 'repository_count', $5))`,
-        [context.workspaceId, context.identityId, input.installationId, account, seen.size],
+           jsonb_build_object('installation_id', $3::text, 'account', $4, 'repository_count', $5,
+             'github_actor_id', $6, 'github_actor_login', $7))`,
+        [context.workspaceId, context.identityId, input.installationId, account, seen.size,
+          input.githubActor.id, input.githubActor.login],
       );
     });
 
