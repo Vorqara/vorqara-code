@@ -5,6 +5,20 @@ import type { FormEvent } from "react";
 import { apiFetch, type AuthSession, type Workspace, type GithubRepository, type ScanJob, type ScanFinding } from "../lib/api";
 
 type View = "checking" | "email" | "code" | "workspaces" | "dashboard";
+type AiFindingAnalysis = {
+  id: string;
+  createdAt: string;
+  advisory: true;
+  result: {
+    summary: string;
+    evidence: string[];
+    attack_scenario: string;
+    business_impact: string;
+    remediation: string[];
+    confidence: "low" | "medium" | "high";
+    assumptions: string[];
+  };
+};
 
 export default function HomePage() {
   const [view, setView] = useState<View>("checking");
@@ -19,6 +33,8 @@ export default function HomePage() {
   const [refreshingRepositories, setRefreshingRepositories] = useState(false);
   const [selectedJobId, setSelectedJobId] = useState<string | null>(null);
   const [findings, setFindings] = useState<ScanFinding[]>([]);
+  const [aiAnalyses, setAiAnalyses] = useState<Record<string, AiFindingAnalysis>>({});
+  const [analyzingFindingId, setAnalyzingFindingId] = useState<string | null>(null);
   const [identityId, setIdentityId] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -155,6 +171,20 @@ export default function HomePage() {
       await loadFindings(jobId);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Unable to update finding state.");
+    }
+  }
+
+  async function analyzeFinding(findingId: string) {
+    setAnalyzingFindingId(findingId); setError(""); setNotice("");
+    try {
+      const analysis = await apiFetch<AiFindingAnalysis>(`/api/ai/findings/${encodeURIComponent(findingId)}/analyze`, {
+        method: "POST", body: JSON.stringify({}),
+      });
+      setAiAnalyses((current) => ({ ...current, [findingId]: analysis }));
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "AI analysis is not available right now. Your finding remains unchanged.");
+    } finally {
+      setAnalyzingFindingId(null);
     }
   }
 
@@ -385,7 +415,29 @@ export default function HomePage() {
                               {state.replace("_", " ")}
                             </button>
                           ))}
+                          <button className="secondary-button" type="button"
+                            disabled={analyzingFindingId !== null}
+                            onClick={() => void analyzeFinding(finding.id)}>
+                            {analyzingFindingId === finding.id ? "Analysing…" : "Analyse with AI"}
+                          </button>
                         </div>
+                        {aiAnalyses[finding.id] && (
+                          <div className="notice-message" style={{ marginTop: 12 }}>
+                            <strong>AI Security Intelligence · Advisory only · {aiAnalyses[finding.id].result.confidence} confidence</strong>
+                            <p>{aiAnalyses[finding.id].result.summary}</p>
+                            <p><strong>Evidence</strong></p>
+                            <ul>{aiAnalyses[finding.id].result.evidence.map((item, index) => <li key={index}>{item}</li>)}</ul>
+                            <p><strong>Attack scenario</strong><br />{aiAnalyses[finding.id].result.attack_scenario}</p>
+                            <p><strong>Business impact</strong><br />{aiAnalyses[finding.id].result.business_impact}</p>
+                            <p><strong>Recommended remediation</strong></p>
+                            <ul>{aiAnalyses[finding.id].result.remediation.map((item, index) => <li key={index}>{item}</li>)}</ul>
+                            {aiAnalyses[finding.id].result.assumptions.length > 0 && <>
+                              <p><strong>Assumptions and limitations</strong></p>
+                              <ul>{aiAnalyses[finding.id].result.assumptions.map((item, index) => <li key={index}>{item}</li>)}</ul>
+                            </>}
+                            <small>This is an AI-generated advisory. It does not change finding status or severity and has not modified your repository.</small>
+                          </div>
+                        )}
                       </div>
                     ))}
                   </div>

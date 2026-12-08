@@ -35,7 +35,8 @@ or create pull requests.
 - Tenant membership is rechecked in the database transaction for reads and writes.
 - Analysis records are tenant-owned, RLS-protected, and linked to the finding, scan,
   actor, provider/model, and SHA-256 hash of redacted optional context.
-- Provider requests have a 20-second timeout; input and output are bounded.
+- Provider requests have a 20-second timeout; input and streamed output are bounded.
+- Each identity is limited to five AI analyses per active workspace per minute using an atomic database counter.
 - Response fields are schema-validated before persistence.
 - Source text is explicitly marked untrusted to mitigate prompt injection.
 - Common private-key, GitHub, API, and AWS access-key patterns are redacted.

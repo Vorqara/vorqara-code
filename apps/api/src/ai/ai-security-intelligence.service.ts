@@ -1,5 +1,5 @@
 import {
-  BadGatewayException, Injectable, Logger, ServiceUnavailableException,
+  BadGatewayException, Injectable, Logger, ServiceUnavailableException, TooManyRequestsException,
 } from "@nestjs/common";
 import { createHash } from "node:crypto";
 import { DatabaseService } from "../database/database.service";
@@ -30,7 +30,7 @@ type Intelligence = {
   assumptions: string[];
 };
 
-function validateIntelligence(value: unknown): Intelligence {
+export function validateIntelligence(value: unknown): Intelligence {
   if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error("AI response must be an object");
   const v = value as Record<string, unknown>;
   const stringField = (key: string, max: number) => {
@@ -58,6 +58,32 @@ function validateIntelligence(value: unknown): Intelligence {
   };
 }
 
+async function readBoundedBody(response: Response, maxBytes: number): Promise<string> {
+  const declaredLength = Number(response.headers.get("content-length") ?? "0");
+  if (declaredLength > maxBytes) throw new Error("AI provider response exceeded size limit");
+  const reader = response.body?.getReader();
+  if (!reader) return "";
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (value) {
+        total += value.byteLength;
+        if (total > maxBytes) {
+          await reader.cancel();
+          throw new Error("AI provider response exceeded size limit");
+        }
+        chunks.push(value);
+      }
+    }
+  } finally {
+    reader.releaseLock();
+  }
+  return new TextDecoder().decode(Buffer.concat(chunks.map((chunk) => Buffer.from(chunk))));
+}
+
 @Injectable()
 export class AiSecurityIntelligenceService {
   private readonly logger = new Logger(AiSecurityIntelligenceService.name);
@@ -83,7 +109,18 @@ export class AiSecurityIntelligenceService {
         "WHERE f.tenant_id=$1 AND f.id=$2 LIMIT 1",
         [context.workspaceId, findingId],
       );
-      return result.rows[0] ?? null;
+      const row = result.rows[0] ?? null;
+      if (!row) return null;
+      const rate = await run(
+        "INSERT INTO app.ai_security_analysis_rate_limits (tenant_id, identity_id, window_start, request_count) " +
+        "VALUES ($1,$2,date_trunc('minute',clock_timestamp()),1) " +
+        "ON CONFLICT (tenant_id, identity_id, window_start) DO UPDATE " +
+        "SET request_count = app.ai_security_analysis_rate_limits.request_count + 1 " +
+        "WHERE app.ai_security_analysis_rate_limits.request_count < 5 RETURNING request_count",
+        [context.workspaceId, context.identityId],
+      );
+      if (!rate.rows[0]) throw new TooManyRequestsException("AI analysis limit reached. Try again next minute.");
+      return row;
     });
     if (!finding) throw new ServiceUnavailableException("Finding is not available in the active workspace");
 
@@ -113,8 +150,7 @@ export class AiSecurityIntelligenceService {
         }),
       });
       if (!response.ok) throw new Error(`AI provider returned HTTP ${response.status}`);
-      const raw = await response.text();
-      if (Buffer.byteLength(raw, "utf8") > MAX_RESPONSE_BYTES) throw new Error("AI provider response exceeded size limit");
+      const raw = await readBoundedBody(response, MAX_RESPONSE_BYTES);
       const envelope = JSON.parse(raw) as { choices?: Array<{ message?: { content?: string } }> };
       const content = envelope.choices?.[0]?.message?.content;
       if (typeof content !== "string" || content.length > MAX_RESPONSE_BYTES) throw new Error("AI provider returned no valid content");

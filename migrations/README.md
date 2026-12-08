@@ -19,6 +19,8 @@ drill and staging validation are complete.
 11. `0011_one_time_github_setup_state.sql` — tenant-bound, expiring, one-time GitHub installation callback nonces.\n12. `0012_github_webhook_lifecycle.sql` — signed GitHub lifecycle webhook delivery ledger and tenant resolver.
 13. `0013_suspended_installation_scan_gate.sql` — prevents worker claims for suspended or disconnected GitHub installations.
 14. `0014_workspace_scoped_github_installation_inventory.sql` — exposes only current-workspace GitHub installation metadata through a narrow SECURITY DEFINER function for repository refresh.
+15. `0015_ai_security_intelligence.sql` — tenant-owned, RLS-protected, auditable AI finding analyses.
+16. `0016_ai_security_analysis_rate_limits.sql` — atomic per-identity, per-workspace AI request limits.
 
 ## Disposable database verification
 
