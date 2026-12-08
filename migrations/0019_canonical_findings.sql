@@ -51,15 +51,15 @@ SELECT tenant_id,repository_id,tool,
 FROM chosen
 ON CONFLICT (tenant_id,repository_id,tool,fingerprint) DO NOTHING;
 
+ALTER TABLE app.findings
+  ADD COLUMN canonical_finding_id UUID;
+
 UPDATE app.findings f
 SET canonical_finding_id = c.id
 FROM app.scans s, app.canonical_findings c
 WHERE s.tenant_id=f.tenant_id AND s.id=f.scan_id
   AND c.tenant_id=f.tenant_id AND c.repository_id=s.repository_id
   AND c.tool=f.tool AND c.external_key=f.external_id;
-
-ALTER TABLE app.findings
-  ADD COLUMN canonical_finding_id UUID;
 
 -- Existing rows have been backfilled above; future observations must always link.
 ALTER TABLE app.findings
