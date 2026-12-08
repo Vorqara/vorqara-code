@@ -35,6 +35,7 @@ $$;
 REVOKE ALL ON FUNCTION app.list_github_installations_for_workspace() FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION app.list_github_installations_for_workspace() TO vorqara_app;
 ALTER FUNCTION app.list_github_installations_for_workspace() OWNER TO vorqara_github_resolver;
+ALTER FUNCTION app.resolve_github_installation_tenant(BIGINT) OWNER TO vorqara_github_resolver;
 REVOKE CREATE ON SCHEMA app FROM vorqara_github_resolver;
 
 COMMIT;
