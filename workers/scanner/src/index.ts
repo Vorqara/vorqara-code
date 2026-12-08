@@ -17,7 +17,7 @@ const MAX_BUFFER = 32 * 1024 * 1024;
 type ToolName = "semgrep" | "osv-scanner" | "gitleaks";
 type Finding = import("./normalizers.js").Finding;
 type ToolResult = { tool: ToolName; status: "completed" | "failed"; findings: Finding[] };
-type Job = { id: string; tenantId: string; owner: string; name: string; requestedRef: string; attempts: number };
+type Job = { id: string; tenantId: string; provider: "github" | "gitlab"; cloneUrl: string; owner: string; name: string; requestedRef: string; attempts: number };
 
 function required(name: string): string {
   const value = process.env[name];
@@ -100,26 +100,53 @@ async function sanitizeRepositoryTree(directory: string, budget = { files: 0, by
   }
 }
 
-async function processJob(job: Job, installationToken: string): Promise<void> {
-  if (!/^[A-Za-z0-9_.-]+$/.test(job.owner) || !/^[A-Za-z0-9_.-]+$/.test(job.name) ||
-      !/^(?![-.])(?!.*\.\.)(?!.*\\)(?!.*\s)[A-Za-z0-9._/-]{1,200}$/.test(job.requestedRef)) {
+function validatedCloneUrl(job: Job): string {
+  let target: URL;
+  try { target = new URL(job.cloneUrl); } catch { throw new Error("Claimed repository URL is invalid"); }
+  if (target.protocol !== "https:" || target.username || target.password || target.search || target.hash) {
+    throw new Error("Claimed repository URL failed validation");
+  }
+  if (job.provider === "github") {
+    if (target.origin !== "https://github.com" ||
+        !/^\/[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+\.git$/.test(target.pathname)) {
+      throw new Error("Claimed GitHub repository URL failed validation");
+    }
+  } else if (job.provider === "gitlab") {
+    let configured: URL;
+    try { configured = new URL(process.env.SCANNER_GITLAB_BASE_URL || "https://gitlab.com"); }
+    catch { throw new Error("SCANNER_GITLAB_BASE_URL is invalid"); }
+    if (configured.protocol !== "https:" || configured.username || configured.password ||
+        configured.pathname !== "/" || configured.search || configured.hash || target.origin !== configured.origin ||
+        !/^\/[A-Za-z0-9_.-]+(?:\/[A-Za-z0-9_.-]+)+\.git$/.test(target.pathname)) {
+      throw new Error("Claimed GitLab repository URL failed validation");
+    }
+  } else {
+    throw new Error("Claimed scan provider is unsupported");
+  }
+  return target.toString();
+}
+
+async function processJob(job: Job, repositoryToken: string): Promise<void> {
+  if (!/^(?![-.])(?!.*\.\.)(?!.*\\)(?!.*\s)[A-Za-z0-9._/-]{1,200}$/.test(job.requestedRef) ||
+      !repositoryToken || repositoryToken.length < 10) {
     throw new Error("Claimed repository metadata failed validation");
   }
+  const cloneUrl = validatedCloneUrl(job);
   const root = await mkdtemp(join(tmpdir(), "vorqara-scan-"));
   const checkout = join(root, "source");
   const askpass = join(root, "git-askpass.sh");
   try {
     await writeFile(askpass,
-      '#!/bin/sh\ncase "$1" in *Username*) printf "%s\\n" "x-access-token" ;; *) printf "%s\\n" "$GITHUB_INSTALLATION_TOKEN" ;; esac\n',
+      '#!/bin/sh\ncase "$1" in *Username*) if [ "$SCANNER_GIT_PROVIDER" = "gitlab" ]; then printf "%s\\n" "oauth2"; else printf "%s\\n" "x-access-token"; fi ;; *) printf "%s\\n" "$REPOSITORY_ACCESS_TOKEN" ;; esac\n',
       { mode: 0o700 },
     );
     const clone = await command("git", [
       "-c", "credential.helper=", "clone", "--depth=1", "--no-tags",
-      "--single-branch", "--branch", job.requestedRef,
-      `https://github.com/${job.owner}/${job.name}.git`, checkout,
+      "--single-branch", "--branch", job.requestedRef, cloneUrl, checkout,
     ], root, {
       GIT_ASKPASS: askpass, GIT_TERMINAL_PROMPT: "0",
-      GITHUB_INSTALLATION_TOKEN: installationToken,
+      SCANNER_GIT_PROVIDER: job.provider,
+      REPOSITORY_ACCESS_TOKEN: repositoryToken,
     });
     if (clone.code !== 0) throw new Error("Repository checkout failed");
     await rm(join(checkout, ".git"), { recursive: true, force: true });
@@ -144,7 +171,7 @@ async function main() {
   console.log("Vorqara Code scanner worker started.");
   for (;;) {
     try {
-      const claimed = await api<{ job: Job | null; installationToken?: string }>("/api/internal/scanner/jobs/claim", { workerId: WORKER_ID });
+      const claimed = await api<{ job: Job | null; repositoryToken?: string }>("/api/internal/scanner/jobs/claim", { workerId: WORKER_ID });
       if (!claimed.job) { await sleep(POLL_MS); continue; }
       if (!claimed.installationToken) throw new Error("Claimed job has no installation token");
       await processJob(claimed.job, claimed.installationToken);
