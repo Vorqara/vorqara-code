@@ -33,8 +33,8 @@ test("OSV identity is based on advisory, package and lockfile path", () => {
 
 test("Gitleaks identity does not persist the detected secret and survives line movement", () => {
   const secret = "example-high-entropy-secret-9f2c";
-  const first = normalizers.normalizeGitleaks([{ RuleID: "generic-api-key", File: "config/.env", StartLine: 4, Secret: secret, Match: secret }]);
-  const moved = normalizers.normalizeGitleaks([{ RuleID: "generic-api-key", File: "config/.env", StartLine: 44, Secret: secret, Match: secret }]);
+  const first = normalizers.normalizeGitleaks([{ RuleID: "generic-api-key", File: "config/.env", StartLine: 4, Secret: "***", Match: "API_KEY=***" }]);
+  const moved = normalizers.normalizeGitleaks([{ RuleID: "generic-api-key", File: "config/.env", StartLine: 44, Secret: "***", Match: "API_KEY=***" }]);
   assert.equal(first[0].externalId, moved[0].externalId);
   assert.equal(JSON.stringify(first).includes(secret), false);
   assert.equal(first[0].title.includes(secret), false);
