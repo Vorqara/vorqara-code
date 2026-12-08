@@ -2,7 +2,7 @@
 
 ## Canonical identity
 
-A canonical finding is scoped by tenant, repository and scanner tool. Its fingerprint is SHA-256 of the scanner tool plus its normalized external finding identifier. File paths and line numbers are intentionally excluded so line movement does not create a new identity. Scanner adapters must normalize external IDs consistently; if a scanner emits unstable IDs, its adapter must derive a deterministic rule/advisory/secret identity before ingestion.
+A canonical finding is scoped by tenant, repository and scanner tool. Its fingerprint is SHA-256 of the scanner tool plus its normalized external finding identifier. File paths and line numbers are intentionally excluded so line movement does not create a new identity. Scanner adapters must normalize external IDs consistently; if a scanner emits unstable IDs, its adapter must derive a deterministic rule/advisory/secret identity before ingestion. The Semgrep adapter uses rule plus repository-relative path rather than line number. The OSV adapter uses advisory, package and lockfile path. The Gitleaks adapter hashes rule, path and the detected secret transiently to derive an identifier; the raw secret is never persisted in findings or logs. If a Gitleaks result lacks a secret value, its fallback identifier may still depend on the scanner fingerprint/line and is therefore less stable.
 
 ## Observation model
 
