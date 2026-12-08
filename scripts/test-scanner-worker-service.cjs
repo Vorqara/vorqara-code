@@ -132,3 +132,35 @@ test("completion evaluates enabled workspace policy and fails the gate for thres
   assert.ok(update);
   assert.equal(update.params[4], "failed");
 });
+
+test("only successful scanner results reconcile absent prior open findings", async () => {
+  const fixtureData = fixture();
+  fixtureData.db.withTenant = async (_tenant, callback) => callback(async (sql, params) => {
+    fixtureData.statements.push({ sql, params });
+    if (sql.includes("FROM app.scan_jobs") && sql.includes("FOR UPDATE")) return { rows: [fixtureData.row] };
+    if (sql.includes("INSERT INTO app.scans")) return { rows: [{ id: "40000000-0000-4000-8000-000000000001" }] };
+    if (sql.includes("UPDATE app.findings AS prior")) return { rows: [{ id: "prior-finding" }] };
+    return { rows: [] };
+  });
+  const partialResults = structuredClone(results);
+  partialResults[1].status = "failed";
+  await fixtureData.service.complete({ jobId, tenantId, workerId, tools: partialResults });
+  const reconciliations = fixtureData.statements.filter((entry) => entry.sql.includes("UPDATE app.findings AS prior"));
+  assert.equal(reconciliations.length, 2, "failed scanner must not resolve historical findings");
+  assert.ok(reconciliations.every((entry) => entry.params[0] === tenantId && entry.params[1] === jobId));
+  const audit = fixtureData.statements.filter((entry) => entry.sql.includes("finding.auto_resolved_after_scan"));
+  assert.equal(audit.length, 2, "automatic state transitions must be auditable");
+});
+
+test("failed scanner results never trigger automatic finding resolution", async () => {
+  const fixtureData = fixture();
+  fixtureData.db.withTenant = async (_tenant, callback) => callback(async (sql) => {
+    fixtureData.statements.push({ sql });
+    if (sql.includes("FROM app.scan_jobs") && sql.includes("FOR UPDATE")) return { rows: [fixtureData.row] };
+    if (sql.includes("INSERT INTO app.scans")) return { rows: [{ id: "40000000-0000-4000-8000-000000000001" }] };
+    return { rows: [] };
+  });
+  const failedResults = structuredClone(results).map((item) => ({ ...item, status: "failed" }));
+  await fixtureData.service.complete({ jobId, tenantId, workerId, tools: failedResults });
+  assert.equal(fixtureData.statements.some((entry) => entry.sql.includes("UPDATE app.findings AS prior")), false);
+});
