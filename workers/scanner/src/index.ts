@@ -148,8 +148,8 @@ async function main() {
     try {
       const claimed = await api<{ job: Job | null; repositoryToken?: string }>("/api/internal/scanner/jobs/claim", { workerId: WORKER_ID });
       if (!claimed.job) { await sleep(POLL_MS); continue; }
-      if (!claimed.installationToken) throw new Error("Claimed job has no installation token");
-      await processJob(claimed.job, claimed.installationToken);
+      if (!claimed.repositoryToken) throw new Error("Claimed job has no repository access token");
+      await processJob(claimed.job, claimed.repositoryToken);
     } catch (error) {
       const message = error instanceof Error ? error.message : "Unknown worker error";
       console.error(`Scanner worker cycle failed: ${message.slice(0, 200)}`);
