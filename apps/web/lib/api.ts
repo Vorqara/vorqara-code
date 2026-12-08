@@ -71,3 +71,5 @@ export type ScanFinding = {
   detectedAt: string;
   resolvedAt: string | null;
 };
+
+export type GitlabProject = { id:string; name:string; path_with_namespace:string; web_url:string; default_branch:string|null; visibility:"private"|"internal"|"public"; archived:boolean; last_activity_at:string|null; disconnected_at:string|null; };

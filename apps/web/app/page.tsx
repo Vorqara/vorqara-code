@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import type { FormEvent } from "react";
-import { apiFetch, type AuthSession, type Workspace, type GithubRepository, type ScanJob, type ScanFinding } from "../lib/api";
+import { apiFetch, type AuthSession, type Workspace, type GithubRepository, type ScanJob, type ScanFinding, type GitlabProject } from "../lib/api";
 
 type View = "checking" | "email" | "code" | "workspaces" | "dashboard";
 type AiFindingAnalysis = {
@@ -28,6 +28,8 @@ export default function HomePage() {
   const [workspaces, setWorkspaces] = useState<Workspace[]>([]);
   const [activeWorkspace, setActiveWorkspace] = useState<Workspace | null>(null);
   const [repositories, setRepositories] = useState<GithubRepository[]>([]);
+  const [gitlabProjects, setGitlabProjects] = useState<GitlabProject[]>([]);
+  const [refreshingGitlab, setRefreshingGitlab] = useState(false);
   const [scanJobs, setScanJobs] = useState<ScanJob[]>([]);
   const [startingScan, setStartingScan] = useState<string | null>(null);
   const [refreshingRepositories, setRefreshingRepositories] = useState(false);
@@ -49,7 +51,7 @@ export default function HomePage() {
     }
   }, []);
 
-  const loadRepositories = useCallback(async () => {
+  const loadGitlabProjects = useCallback(async () => { try { setGitlabProjects(await apiFetch<GitlabProject[]>("/api/integrations/gitlab/projects")); } catch { setGitlabProjects([]); } }, []);\n\n  const loadRepositories = useCallback(async () => {
     try {
       const result = await apiFetch<GithubRepository[]>("/api/integrations/github/repositories");
       setRepositories(result);
@@ -215,7 +217,7 @@ export default function HomePage() {
     }
   }
 
-  async function refreshGitHubRepositories() {
+  async function connectGitLab() { setBusy(true); setError(""); window.location.assign("/api/integrations/gitlab/authorize"); }\n\n  async function refreshGitlabProjects() { setRefreshingGitlab(true); setError(""); setNotice(""); try { const result=await apiFetch<{projectCount:number;complete:boolean}>("/api/integrations/gitlab/projects/refresh",{method:"POST"}); await loadGitlabProjects(); setNotice(`GitLab project inventory refreshed: ${result.projectCount} projects.`+(result.complete?"":" Inventory incomplete; unseen projects were retained.")); } catch(cause) { setError(cause instanceof Error?cause.message:"Unable to refresh GitLab projects."); } finally { setRefreshingGitlab(false); } }\n\n  async function refreshGitHubRepositories() {
     setRefreshingRepositories(true); setError(""); setNotice("");
     try {
       const result = await apiFetch<{
@@ -372,6 +374,14 @@ export default function HomePage() {
                     ))}
                   </div>
                 )}
+              </div>
+              <div style={{ borderTop: "1px solid rgba(148,163,184,.2)", paddingTop: 18, marginTop: 18 }}>
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
+                  <strong>GitLab projects</strong><span className="workspace-state">{gitlabProjects.filter(p => !p.disconnected_at).length} found</span>
+                  {(activeWorkspace.role === "owner" || activeWorkspace.role === "admin") && gitlabProjects.length > 0 && <button className="secondary-button" type="button" onClick={() => void refreshGitlabProjects()} disabled={busy || refreshingGitlab}>{refreshingGitlab ? "Refreshing…" : "Refresh GitLab"}</button>}
+                </div>
+                {gitlabProjects.length === 0 ? <p className="muted" style={{ marginTop: 12 }}>No GitLab projects imported yet. Connect GitLab to import projects available to your account.</p> : <div className="workspace-list" style={{ marginTop: 12 }}>{gitlabProjects.map(project => <div key={project.id} className="workspace-card" style={{ display:"flex",alignItems:"center",gap:12,cursor:"default" }}><span className="workspace-symbol" aria-hidden="true">GL</span><span className="workspace-details" style={{minWidth:0}}><strong>{project.path_with_namespace}</strong><span>{project.visibility} · {project.default_branch ?? "No default branch"} · {project.archived ? "Archived" : project.disconnected_at ? "Disconnected" : "Active"}</span></span><a className="workspace-state" href={project.web_url} target="_blank" rel="noreferrer">Open ↗</a></div>)}</div>}
+                <p className="muted" style={{ marginTop: 10 }}>GitLab inventory is connected. Scan execution will follow after the provider-neutral checkout and worker pipeline is complete.</p>
               </div>
               <div style={{ borderTop: "1px solid rgba(148,163,184,.2)", paddingTop: 18, marginTop: 18 }}>
                 <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10 }}>
