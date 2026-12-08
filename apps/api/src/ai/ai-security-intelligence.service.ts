@@ -111,9 +111,10 @@ export class AiSecurityIntelligenceService {
     const finding = await this.database.withMembership(context.identityId, context.workspaceId, async (run, role) => {
       if (role === "viewer" && !findingId) return null;
       const result = await run(
-        "SELECT f.id, f.title, f.description, f.severity, f.state, f.tool, f.file_path, " +
+        "SELECT f.id, f.title, f.description, f.severity, cf.state, f.tool, f.file_path, " +
         "s.id AS scan_id, s.status AS scan_status, r.name AS repository_name " +
         "FROM app.findings f JOIN app.scans s ON s.tenant_id=f.tenant_id AND s.id=f.scan_id " +
+        "JOIN app.canonical_findings cf ON cf.tenant_id=f.tenant_id AND cf.id=f.canonical_finding_id " +
         "JOIN app.repositories r ON r.tenant_id=s.tenant_id AND r.id=s.repository_id " +
         "WHERE f.tenant_id=$1 AND f.id=$2 LIMIT 1",
         [context.workspaceId, findingId],
