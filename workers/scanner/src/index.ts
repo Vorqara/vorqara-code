@@ -116,7 +116,7 @@ async function processJob(job: Job, repositoryToken: string): Promise<void> {
       { mode: 0o700 },
     );
     const clone = await command("git", [
-      "-c", "credential.helper=", "clone", "--depth=1", "--no-tags",
+      "-c", "credential.helper=", "-c", "http.followRedirects=false", "clone", "--depth=1", "--no-tags",
       "--single-branch", "--branch", job.requestedRef, cloneUrl, checkout,
     ], root, {
       GIT_ASKPASS: askpass, GIT_TERMINAL_PROMPT: "0",
