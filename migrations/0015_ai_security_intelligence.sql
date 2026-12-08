@@ -1,9 +1,6 @@
 -- 0015: Tenant-scoped, auditable AI Security Intelligence analyses.
 BEGIN;
 
-ALTER TABLE app.findings
-    ADD CONSTRAINT findings_tenant_id_id_uq UNIQUE (tenant_id, id);
-
 CREATE TABLE app.ai_security_analyses (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     tenant_id UUID NOT NULL,
