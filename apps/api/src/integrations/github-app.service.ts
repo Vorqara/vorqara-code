@@ -28,7 +28,7 @@ function isSafeGithubRepository(repository: GithubRepository): boolean {
       !repository.owner?.login || !repository.name || !repository.full_name) return false;
   const fullName = `${repository.owner.login}/${repository.name}`;
   return repository.full_name === fullName &&
-    /^[A-Za-z0-9_.-]+\\/[A-Za-z0-9_.-]+$/.test(fullName) &&
+    /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(fullName) &&
     repository.html_url === `https://github.com/${fullName}`;
 }
 
