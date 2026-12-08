@@ -43,7 +43,6 @@ BEGIN
     END IF;
 END $$;
 
-
 -- Exercise the SECURITY DEFINER function as the API role, not as its owner.
 -- The resolver must explicitly scope results to the caller's active tenant.
 SET ROLE vorqara_app;
@@ -56,7 +55,7 @@ VALUES
     ('10000000-0000-4000-8000-000000000001', 900000014, 'workspace-scope-test',
      'Organization', '20000000-0000-4000-8000-000000000001');
 
-DO $
+DO $$
 DECLARE
     visible_count INTEGER;
 BEGIN
@@ -74,7 +73,7 @@ BEGIN
     IF visible_count <> 0 THEN
         RAISE EXCEPTION 'Workspace resolver exposed installations after tenant context changed';
     END IF;
-END $;
+END $$;
 RESET ROLE;
 
 ROLLBACK;

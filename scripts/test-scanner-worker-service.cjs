@@ -102,7 +102,7 @@ test("internal scanner routes require the configured bearer credential", async (
   process.env.SCANNER_API_TOKEN = "test-scanner-api-token-that-is-long-enough";
   const scanner = { claim: async () => ({ job: null }), complete: async () => ({ accepted: true }) };
   const controller = new ScannerInternalController(scanner);
-  await assert.rejects(
+  assert.throws(
     () => controller.claim({ headers: { authorization: "Bearer wrong" } }, { workerId }),
     (error) => error.status === 401,
   );

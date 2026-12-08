@@ -7,6 +7,7 @@ import { AuthModule } from "./auth/auth.module";
 import { GithubIntegrationModule } from "./integrations/github-integration.module";
 import { ScansModule } from "./scans/scans.module";
 import { ScannerModule } from "./scanner/scanner.module";
+import { AiModule } from "./ai/ai.module";
 
 @Module({
   imports: [
@@ -19,6 +20,7 @@ import { ScannerModule } from "./scanner/scanner.module";
     GithubIntegrationModule,
     ScansModule,
     ScannerModule,
+    AiModule,
   ],
   controllers: [HealthController],
 })
