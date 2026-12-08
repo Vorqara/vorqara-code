@@ -1,14 +1,6 @@
 import { createHash } from "node:crypto";
 
 export type Finding = { externalId: string; title: string; description?: string; severity: "critical" | "high" | "medium" | "low" | "info"; filePath?: string };
-type ToolResult = { tool: ToolName; status: "completed" | "failed"; findings: Finding[] };
-type Job = { id: string; tenantId: string; owner: string; name: string; requestedRef: string; attempts: number };
-
-function required(name: string): string {
-  const value = process.env[name];
-  if (!value || value.startsWith("replace-with-")) throw new Error(`Missing required setting: ${name}`);
-  return value;
-}
 function severity(value: unknown): Finding["severity"] {
   const numeric = typeof value === "number" ? value : typeof value === "string" ? Number(value) : Number.NaN;
   if (Number.isFinite(numeric) && numeric > 0) {
@@ -23,10 +15,6 @@ function severity(value: unknown): Finding["severity"] {
   if (v.includes("medium") || v === "warning" || v === "moderate") return "medium";
   if (v.includes("low")) return "low";
   return "info";
-}
-function parseJson(value: string): unknown {
-  if (!value.trim()) return {};
-  return JSON.parse(value) as unknown;
 }
 function safePath(value: unknown): string | undefined {
   if (typeof value !== "string" || !value || value.length > 1000) return undefined;
