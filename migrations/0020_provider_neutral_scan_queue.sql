@@ -66,7 +66,7 @@ BEGIN
 
     RETURN QUERY
     WITH candidate AS (
-        SELECT j.id
+        SELECT j.id, j.tenant_id, j.github_repository_id, j.gitlab_project_id
           FROM app.scan_jobs AS j
           LEFT JOIN app.github_repositories AS gr
             ON j.provider = 'github'
@@ -104,11 +104,11 @@ BEGIN
            error_code = NULL
       FROM candidate AS c
       LEFT JOIN app.github_repositories AS gr
-        ON gr.tenant_id = j.tenant_id AND gr.id = j.github_repository_id
+        ON gr.tenant_id = c.tenant_id AND gr.id = c.github_repository_id
       LEFT JOIN app.github_installations AS gi
         ON gi.tenant_id = gr.tenant_id AND gi.installation_id = gr.installation_id
       LEFT JOIN app.gitlab_projects AS gp
-        ON gp.tenant_id = j.tenant_id AND gp.id = j.gitlab_project_id
+        ON gp.tenant_id = c.tenant_id AND gp.id = c.gitlab_project_id
       LEFT JOIN app.gitlab_connections AS gc
         ON gc.tenant_id = gp.tenant_id AND gc.id = gp.connection_id
      WHERE j.id = c.id
