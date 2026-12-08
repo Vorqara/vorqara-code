@@ -30,7 +30,7 @@ export function safeProject(project: GitLabProject, origin = "https://gitlab.com
   const path = project?.path_with_namespace;
   return Number.isSafeInteger(project?.id) && project.id > 0 &&
     typeof project.name === "string" && project.name.length > 0 && project.name.length <= 255 &&
-    typeof path === "string" && /^[A-Za-z0-9_.-]+(?:\\/[A-Za-z0-9_.-]+)*$/.test(path) &&
+    typeof path === "string" && /^[A-Za-z0-9_.-]+(?:\/[A-Za-z0-9_.-]+)*$/.test(path) &&
     path.split("/").every((part) => part !== "." && part !== "..") &&
     project.web_url === `${origin}/${path}` &&
     project.http_url_to_repo === `${origin}/${path}.git` &&

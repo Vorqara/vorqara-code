@@ -156,6 +156,7 @@ export default function HomePage() {
       });
       setActiveWorkspace(workspace);
       await loadRepositories();
+      await loadGitlabProjects();
       setView("dashboard");
       setNotice(`${workspace.workspaceName} is now your active workspace.`);
     } catch (cause) {
