@@ -11,8 +11,8 @@ BEGIN
     JOIN pg_roles r ON r.oid = p.proowner
     WHERE p.oid = 'app.resolve_github_installation_tenant(bigint)'::regprocedure;
 
-    IF fn_owner IS NULL OR NOT fn_security THEN
-        RAISE EXCEPTION 'GitHub installation tenant resolver must be SECURITY DEFINER';
+    IF fn_owner IS DISTINCT FROM 'vorqara_github_resolver' OR NOT fn_security THEN
+        RAISE EXCEPTION 'GitHub installation tenant resolver must use the dedicated SECURITY DEFINER role';
     END IF;
     IF NOT has_function_privilege('vorqara_app', 'app.resolve_github_installation_tenant(bigint)', 'EXECUTE') THEN
         RAISE EXCEPTION 'API role must be able to resolve installation tenant';
