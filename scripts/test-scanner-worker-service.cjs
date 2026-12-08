@@ -49,7 +49,9 @@ test("claim validates worker identity and returns only the leased job token", as
   };
   const result = await service.claim(workerId);
   assert.equal(result.job.id, jobId);
-  assert.equal(result.repositoryToken, "ephemeral-installation-token");\n  assert.equal(result.job.provider, "github");\n  assert.equal(result.job.cloneUrl, "https://github.com/example/app.git");
+  assert.equal(result.repositoryToken, "ephemeral-installation-token");
+  assert.equal(result.job.provider, "github");
+  assert.equal(result.job.cloneUrl, "https://github.com/example/app.git");
   await assert.rejects(() => service.claim("bad"), (error) => error.status === 400);
 });
 
