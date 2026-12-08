@@ -70,10 +70,15 @@ export class ScannerWorkerService {
         throw new BadRequestException("Each scanner must return one valid normalized result");
       }
       seen.add(String(item.tool));
+      const findings = item.findings.map(cleanFinding);
+      const findingIds = new Set(findings.map((finding) => finding.externalId));
+      if (findingIds.size !== findings.length) {
+        throw new BadRequestException("A scanner result contains duplicate finding identifiers");
+      }
       return {
         tool: item.tool as ToolName,
         status: item.status as "completed" | "failed",
-        findings: item.findings.map(cleanFinding),
+        findings,
       };
     });
     if (seen.size !== TOOLS.length) throw new BadRequestException("Results from all three scanners are required");
