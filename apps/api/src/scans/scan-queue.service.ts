@@ -118,8 +118,10 @@ export class ScanQueueService {
                 j.created_at, j.started_at, j.finished_at, j.policy_status, j.provider,\n                COALESCE(gr.full_name, gp.path_with_namespace) AS full_name,
                 COUNT(DISTINCT f.id)::int AS finding_count
          FROM app.scan_jobs j
-         JOIN app.github_repositories gr
+         LEFT JOIN app.github_repositories gr
            ON gr.tenant_id = j.tenant_id AND gr.id = j.github_repository_id
+         LEFT JOIN app.gitlab_projects gp
+           ON gp.tenant_id = j.tenant_id AND gp.id = j.gitlab_project_id
          LEFT JOIN app.scans s ON s.tenant_id = j.tenant_id AND s.scan_job_id = j.id
          LEFT JOIN app.findings f ON f.tenant_id = s.tenant_id AND f.scan_id = s.id
          WHERE j.tenant_id = $1
