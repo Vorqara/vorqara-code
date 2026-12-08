@@ -61,20 +61,18 @@ export class GithubIntegrationController {
     @Res() response: Response,
   ): Promise<void> {
     const codeVerifier = readPkceVerifier(request);
+    let result: { connected: true; account: string; repositoryCount: number };
+    let frontendOrigin: string;
     try {
       if (!code || !state || !codeVerifier) {
         throw new BadRequestException("GitHub authorization response is incomplete or expired");
       }
-      const result = await this.github.completeInstallationAuthorization(context, {
+      const configuredOrigins = process.env.API_ALLOWED_ORIGINS ?? "";
+      frontendOrigin = configuredOrigins.split(",").map((value) => value.trim()).filter(Boolean)[0] ?? "";
+      if (!frontendOrigin) throw new BadRequestException("The frontend redirect origin is not configured");
+      result = await this.github.completeInstallationAuthorization(context, {
         code, state, codeVerifier,
       });
-      const configuredOrigins = process.env.API_ALLOWED_ORIGINS ?? "";
-      const frontendOrigin = configuredOrigins.split(",").map((value) => value.trim()).filter(Boolean)[0];
-      if (!frontendOrigin) throw new BadRequestException("The frontend redirect origin is not configured");
-      const destination = new URL("/", frontendOrigin);
-      destination.searchParams.set("github", "connected");
-      destination.searchParams.set("repositories", String(result.repositoryCount));
-      response.redirect(303, destination.toString());
     } finally {
       response.clearCookie(GITHUB_PKCE_COOKIE, {
         httpOnly: true,
@@ -83,6 +81,10 @@ export class GithubIntegrationController {
         path: "/api/integrations/github/oauth/callback",
       });
     }
+    const destination = new URL("/", frontendOrigin);
+    destination.searchParams.set("github", "connected");
+    destination.searchParams.set("repositories", String(result.repositoryCount));
+    response.redirect(303, destination.toString());
   }
 
   @Post("repositories/refresh")
