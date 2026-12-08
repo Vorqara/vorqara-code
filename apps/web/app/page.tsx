@@ -16,6 +16,7 @@ export default function HomePage() {
   const [repositories, setRepositories] = useState<GithubRepository[]>([]);
   const [scanJobs, setScanJobs] = useState<ScanJob[]>([]);
   const [startingScan, setStartingScan] = useState<string | null>(null);
+  const [refreshingRepositories, setRefreshingRepositories] = useState(false);
   const [selectedJobId, setSelectedJobId] = useState<string | null>(null);
   const [findings, setFindings] = useState<ScanFinding[]>([]);
   const [identityId, setIdentityId] = useState("");
@@ -184,6 +185,24 @@ export default function HomePage() {
     }
   }
 
+  async function refreshGitHubRepositories() {
+    setRefreshingRepositories(true); setError(""); setNotice("");
+    try {
+      const result = await apiFetch<{
+        installationCount: number; repositoryCount: number; complete: boolean;
+      }>("/api/integrations/github/repositories/refresh", { method: "POST" });
+      await loadRepositories();
+      setNotice(
+        `Repository inventory refreshed: ${result.repositoryCount} repositories across ${result.installationCount} GitHub installations.` +
+        (result.complete ? "" : " Some installations were suspended or exceeded the safe pagination limit; repositories not seen in a complete inventory were left connected."),
+      );
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Unable to refresh GitHub repositories.");
+    } finally {
+      setRefreshingRepositories(false);
+    }
+  }
+
   async function signOut() {
     setBusy(true); setError("");
     try {
@@ -285,9 +304,18 @@ export default function HomePage() {
                 <button className="secondary-button" type="button" onClick={() => setView("workspaces")} disabled={busy}>Switch workspace</button>
               </div>
               <div style={{ borderTop: "1px solid rgba(148,163,184,.2)", paddingTop: 18 }}>
-                <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10 }}>
+                <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, flexWrap: "wrap" }}>
                   <strong>Connected repositories</strong>
-                  <span className="workspace-state">{repositories.length} found</span>
+                  <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                    <span className="workspace-state">{repositories.length} found</span>
+                    {(activeWorkspace.role === "owner" || activeWorkspace.role === "admin") && repositories.length > 0 && (
+                      <button className="secondary-button" type="button"
+                        onClick={() => void refreshGitHubRepositories()}
+                        disabled={busy || refreshingRepositories}>
+                        {refreshingRepositories ? "Refreshing…" : "Refresh repositories"}
+                      </button>
+                    )}
+                  </div>
                 </div>
                 {repositories.length === 0 ? (
                   <div className="notice-message" style={{ marginTop: 14 }}>
