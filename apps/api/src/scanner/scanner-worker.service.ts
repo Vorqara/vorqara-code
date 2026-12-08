@@ -119,6 +119,45 @@ export class ScannerWorkerService {
             })))],
           );
         }
+        // A successful scanner result is a complete observation for this tool.
+        // Resolve only older OPEN observations absent from this complete result;
+        // failed scanners and manually triaged findings are never auto-resolved.
+        if (item.status === "completed") {
+          const reconciled = await run(
+            `UPDATE app.findings AS prior
+             SET state = 'resolved', resolved_at = now()
+             FROM app.scans AS prior_scan, app.scan_jobs AS current_job
+             WHERE prior.tenant_id = $1
+               AND prior_scan.tenant_id = prior.tenant_id
+               AND prior_scan.id = prior.scan_id
+               AND prior_scan.tool = $3
+               AND prior_scan.repository_id = current_job.repository_id
+               AND current_job.tenant_id = $1 AND current_job.id = $2
+               AND prior_scan.scan_job_id IS DISTINCT FROM $2
+               AND prior.state = 'open'
+               AND NOT EXISTS (
+                 SELECT 1
+                 FROM app.findings AS current_f
+                 JOIN app.scans AS current_s
+                   ON current_s.tenant_id = current_f.tenant_id
+                  AND current_s.id = current_f.scan_id
+                 WHERE current_f.tenant_id = $1
+                   AND current_s.scan_job_id = $2
+                   AND current_s.tool = $3
+                   AND current_f.external_id = prior.external_id
+               )
+             RETURNING prior.id`,
+            [input.tenantId, input.jobId, item.tool],
+          );
+          if (reconciled.rows.length > 0) {
+            await run(
+              `INSERT INTO app.audit_log (tenant_id, actor_id, action, detail)
+               VALUES ($1, $2, 'finding.auto_resolved_after_scan',
+                 jsonb_build_object('scan_job_id', $3::text, 'tool', $4, 'count', $5))`,
+              [input.tenantId, job.requested_by, input.jobId, item.tool, reconciled.rows.length],
+            );
+          }
+        }
       }
       const policyResult = await run(
         "SELECT id,fail_on_severity,fail_on_scanner_error FROM app.scan_policies WHERE tenant_id=$1 AND enabled=true LIMIT 1",
