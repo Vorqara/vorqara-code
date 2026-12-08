@@ -32,7 +32,7 @@ export function normalizeSemgrep(value: unknown): Finding[] {
     const check = String(item.check_id ?? "semgrep");
     const path = safePath(item.path);
     return {
-      externalId: hash(`${check}|${path ?? ""}`),
+      externalId: hash(`${check}|${path ?? ""}|${String(extra.lines ?? "").trim()}`),
       title: check.slice(0, 500),
       description: "Static analysis rule matched; inspect the affected source location for details.",
       severity: severity(extra.severity),
@@ -54,7 +54,7 @@ export function normalizeOsv(value: unknown): Finding[] {
         const details = typeof vuln.summary === "string" ? vuln.summary : typeof vuln.details === "string" ? vuln.details : "Known dependency vulnerability.";
         const db = (vuln.database_specific && typeof vuln.database_specific === "object" ? vuln.database_specific : {}) as Record<string, unknown>;
         findings.push({
-          externalId: hash(`${id}|${packageInfo.name ?? ""}|${source.path ?? ""}`),
+          externalId: hash(`${id}|${packageInfo.name ?? ""}|${packageInfo.version ?? ""}|${source.path ?? ""}`),
           title: `${id}: ${String(packageInfo.name ?? "Dependency")}`.slice(0, 500),
           description: details.slice(0, 500),
           severity: severity(db.severity ?? (Array.isArray(vuln.severity) ? (vuln.severity[0] as Record<string, unknown> | undefined)?.score : "info")),
