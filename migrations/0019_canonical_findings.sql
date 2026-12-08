@@ -46,7 +46,7 @@ WITH ranked AS (
 INSERT INTO app.canonical_findings
   (tenant_id,repository_id,tool,fingerprint,external_key,title,description,severity,state,file_path,first_seen_at,last_seen_at,resolved_at)
 SELECT tenant_id,repository_id,tool,
-  encode(digest(tool || E'\\x1f' || external_id,'sha256'),'hex'),
+  encode(digest(tool || chr(31) || external_id,'sha256'),'hex'),
   external_id,title,description,severity,state,file_path,first_seen,detected_at,resolved_at
 FROM chosen
 ON CONFLICT (tenant_id,repository_id,tool,fingerprint) DO NOTHING;
