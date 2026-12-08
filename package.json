@@ -23,7 +23,7 @@
     "typecheck": "npm run build:shared && npm run typecheck --workspaces --if-present",
     "test:migrations": "bash scripts/test-migrations.sh",
     "test:database": "bash scripts/test-migrations.sh && node scripts/test-database-service.cjs",
-    "test:auth": "node --test scripts/test-auth-service.cjs"
+    "test:auth": "node --test scripts/test-auth-service.cjs scripts/test-github-app-service.cjs scripts/test-github-webhook.cjs scripts/test-scanner-worker-service.cjs scripts/test-scan-queue-service.cjs scripts/test-ai-security-intelligence.cjs scripts/test-gitlab-integration.cjs scripts/test-scanner-normalizers.cjs scripts/test-scanner-checkout.cjs scripts/test-gitlab-worker-token.cjs"
   },
   "overrides": {
     "postcss": "^8.5.23",

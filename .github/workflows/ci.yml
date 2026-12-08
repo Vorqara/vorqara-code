@@ -46,6 +46,18 @@ jobs:
       - name: Test email authentication service and cookie controls
         run: npm run test:auth
 
+  api-image:
+    name: Build API runtime image
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Build API runtime image
+        run: docker build -f infrastructure/api.Dockerfile -t vorqara-code-api:ci .
+
   database-migrations:
     name: PostgreSQL migration and tenant isolation tests
     runs-on: ubuntu-latest
@@ -96,3 +108,26 @@ jobs:
 
       - name: Test transaction rollback, pool reuse and tenant RLS
         run: node scripts/test-database-service.cjs
+
+  scanner-image:
+    name: Build isolated scanner worker image
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Build scanner worker image
+        run: docker build -f infrastructure/scanner.Dockerfile -t vorqara-code-scanner:ci .
+
+      - name: Verify pinned scanner binaries and trusted configs
+        run: >-
+          docker run --rm --entrypoint /bin/sh vorqara-code-scanner:ci -c
+          "semgrep --version && osv-scanner --version && gitleaks version &&
+          test -s /opt/vorqara/gitleaks.toml &&
+          test -f /opt/vorqara/osv-scanner.toml &&
+          test -d /opt/vorqara/gitleaks-ignore"
+
+      - name: Run SAST, SCA and redacted secret-detection fixture checks
+        run: bash tests/scanner-fixtures/run-scanner-fixtures.sh vorqara-code-scanner:ci

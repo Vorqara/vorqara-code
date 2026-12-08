@@ -1,63 +1,66 @@
 # Database migrations
 
 Portable PostgreSQL migrations in plain SQL, applied in lexicographic order.
-Use a migration runner or apply the numbered files in order. Never run these
-against production until the release migration review, backup/restore drill,
-and staging validation are complete.
+Never run these against production until release migration review, backup/restore
+drill and staging validation are complete.
 
 ## Migration sequence
 
-1. `0001_core_schema.sql` — original tenant, user, repository, scan, finding and audit schema.
-2. `0002_identity_memberships_and_sessions.sql` — global identities, organisation memberships, invitation records and hashed refresh-session storage. Legacy IDs are preserved; existing email addresses are not automatically verified.
-3. `0003_tenant_relationships_and_rls_hardening.sql` — tenant-consistent composite relationships, explicit RLS write checks and forced RLS.
-4. `0004_personal_workspaces_and_billing.sql` — personal/team/enterprise workspace classification and subscription/usage schema. It deliberately creates no commercial plans, prices, quotas or customer subscriptions.
-5. `0005_workspace_owner_invariants.sql` — rejects ownerless workspaces and requires at least one active owner at transaction commit. It preflights existing tenants and fails rather than silently assigning an owner.
-6. `0006_email_auth_challenges.sql` — short-lived, one-time email challenge storage with HMAC digest inputs, attempt limits, issuance rate limits, one-time consumption and function-only access for the runtime role.
-7. `0007_email_sessions_and_personal_provisioning.sql` — verified-email account completion, atomic personal-workspace owner provisioning, opaque refresh-session issuance/resolution/rotation/revocation and refresh-token reuse response.
+1. `0001_core_schema.sql` — tenant, repository, scan, finding and audit schema.
+2. `0002_identity_memberships_and_sessions.sql` — identities, memberships and sessions.
+3. `0003_tenant_relationships_and_rls_hardening.sql` — tenant-consistent relationships and forced RLS.
+4. `0004_personal_workspaces_and_billing.sql` — workspace types and billing schema foundations.
+5. `0005_workspace_owner_invariants.sql` — active workspace owner invariants.
+6. `0006_email_auth_challenges.sql` — one-time email challenge storage.
+7. `0007_email_sessions_and_personal_provisioning.sql` — verified email auth and personal workspace provisioning.
+8. `0008_active_workspace_selection.sql` — session-bound workspace selection.
+9. `0009_github_app_installations.sql` — tenant-isolated GitHub App installation and repository inventory.
+10. `0010_scan_queue_and_worker_claims.sql` — durable tenant-owned scan jobs and an atomic, leased worker claim function.
+11. `0011_one_time_github_setup_state.sql` — tenant-bound, expiring, one-time GitHub installation callback nonces.
+12. `0012_github_webhook_lifecycle.sql` — signed GitHub lifecycle webhook delivery ledger and tenant resolver.
+13. `0013_suspended_installation_scan_gate.sql` — prevents worker claims for suspended or disconnected GitHub installations.
+14. `0014_workspace_scoped_github_installation_inventory.sql` — exposes only current-workspace GitHub installation metadata through a narrow SECURITY DEFINER function for repository refresh.
+15. `0015_ai_security_intelligence.sql` — tenant-owned, RLS-protected, auditable AI finding analyses.
+16. `0016_ai_security_analysis_rate_limits.sql` — atomic per-identity, per-workspace AI request limits.
+17. `0017_gitlab_oauth_and_project_inventory.sql` — tenant-scoped GitLab OAuth state, encrypted-token connection records and project inventory.
+18. `0018_scan_policy_gates.sql` — workspace policy configuration, RLS-protected scan gate evaluations and per-job gate status.
+19. `0019_canonical_findings.sql` — stable tenant/repository/tool finding identities and links from per-scan observations.
+20. `0020_provider_neutral_scan_queue.sql` — shared GitHub/GitLab job admission and leased worker claims; GitLab credentials remain encrypted and are resolved by the API.
 
 ## Disposable database verification
 
-Run the migration and isolation checks only against a disposable PostgreSQL
-database:
+Run only against a disposable PostgreSQL database:
 
 ```bash
 DATABASE_URL="postgresql://..." npm run test:migrations
 ```
 
-The CI workflow starts PostgreSQL 16, applies every migration, seeds
-representative legacy rows, and checks identity migration, cross-tenant
-foreign-key rejection, restricted-role RLS visibility, personal workspace
-creation, owner retention and the intentionally empty commercial catalogue.
-It also runs the database transaction/pool reuse test using a non-owner
-application login.
+The CI workflow applies all migrations, seeds legacy rows, verifies tenant-aware
+foreign keys and forced RLS, checks the restricted application role, validates
+workspace selection/session rotation, tests GitHub repository isolation, and
+checks atomic provider-neutral scan job claims through the dedicated worker executor, including GitLab project and connection scope, one-time callback-state consumption, signed webhook ledger permissions, and restricted workspace-scoped installation inventory access.
 
 ## Tenant isolation model
 
 - Every tenant-owned record carries a tenant ID.
 - Cross-tenant relationships are prevented with composite foreign keys.
-- Row Level Security is enabled and forced on tenant-owned tables.
+- RLS is enabled and forced on tenant-owned tables.
 - Tenant and identity context is transaction-local.
-- The API must resolve the authenticated identity's active membership before
-  setting tenant context. A tenant ID from a request is only a selector, never
-  proof of access.
-- The API runtime role must not own tenant tables and must not have
-  `BYPASSRLS`.
-- The runtime role is distinct from the migration owner.
-- Authentication challenge records are inaccessible directly to the runtime role; narrowly scoped database functions mediate issue, consume and invalidation operations. The API must generate HMAC-SHA256 digests using a dedicated secret, keep raw codes transient, deliver them through a configured provider, and apply additional IP/device abuse controls.
-- Authentication SECURITY DEFINER routines are owned by `vorqara_auth_executor`, a NOLOGIN BYPASSRLS role with only the table privileges needed for account provisioning and session lifecycle. The migration principal must be permitted to create this role and transfer function ownership. The API connects only as `vorqara_app` and receives EXECUTE on the specific routines, never SET ROLE membership.
-- Workspace creation must insert the tenant and its first active owner
-  membership in one transaction.
-- Audit records are retained according to an explicit policy and are not
-  deleted through tenant cascades.
+- Request handlers must resolve active membership before tenant SQL.
+- The API runtime must not own tenant tables and must not have BYPASSRLS.
+- The worker executor is a separate NOLOGIN BYPASSRLS principal. It owns only a
+  narrow SECURITY DEFINER claim function; the worker cannot connect directly to
+  PostgreSQL and receives only a leased job through the authenticated API.
+- Installation tokens are short-lived and must never be persisted or logged.
+- Audit records are retained according to an explicit policy.
 
 ## Rules for new migrations
 
 1. Never modify an applied migration; add a new numbered file.
 2. Never drop columns or tables that hold user data without a reviewed,
    reversible migration and backup/restore plan.
-3. Any new tenant-owned table must enable and force RLS, define appropriate
-   read/write policies, and include cross-tenant relationship constraints in
-   the same migration.
+3. Any new tenant-owned table must enable and force RLS, define policies, and
+   include tenant-consistent foreign keys in the same migration.
 4. Include migration tests with representative legacy data and restricted
    runtime-role checks.
 5. Do not seed commercial prices, quotas or entitlements until product

@@ -3,16 +3,15 @@ import { AuthController } from "./auth.controller";
 import { AuthService } from "./auth.service";
 import { AUTH_EMAIL_SENDER } from "./auth-email.sender";
 import { ResendAuthEmailSender } from "./resend-auth-email.sender";
+import { WorkspaceAuthGuard } from "./workspace-auth.guard";
 
 @Module({
   controllers: [AuthController],
   providers: [
     AuthService,
-    {
-      provide: AUTH_EMAIL_SENDER,
-      useClass: ResendAuthEmailSender,
-    },
+    WorkspaceAuthGuard,
+    { provide: AUTH_EMAIL_SENDER, useClass: ResendAuthEmailSender },
   ],
-  exports: [AuthService],
+  exports: [AuthService, WorkspaceAuthGuard],
 })
 export class AuthModule {}

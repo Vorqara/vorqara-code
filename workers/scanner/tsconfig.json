@@ -2,10 +2,7 @@
   "extends": "../../tsconfig.base.json",
   "compilerOptions": {
     "outDir": "dist",
-    "rootDir": "../..",
-    "paths": {
-      "@vorqara/shared": ["./packages/shared/src/index.ts"]
-    }
+    "rootDir": "src"
   },
-  "include": ["src", "../../packages/shared/src"]
+  "include": ["src"]
 }

@@ -1,0 +1,84 @@
+# Scanner worker operations
+
+The scanner worker is an outbound-only service. It polls the API using a dedicated
+bearer token, receives one leased job at a time, checks out the selected GitHub
+or GitLab ref with a one-job short-lived repository credential, runs pinned
+security tools, and posts normalized findings to the API.
+
+## Build
+
+Run from the repository root:
+
+```bash
+docker build -f infrastructure/scanner.Dockerfile -t vorqara-code-scanner .
+```
+
+Pinned toolchain:
+- Semgrep 1.188.0
+- OSV-Scanner 2.7.1
+- Gitleaks 8.30.1
+
+The worker image runs as the unprivileged `node` user. It does not mount the
+Docker socket, receive database credentials, run package manager scripts from
+the scanned repository, or execute repository-provided build/test commands.
+Each checkout is temporary and removed after the job. Symlinks are removed
+before scanning. The worker rejects repositories exceeding 50,000 regular
+files or 512 MiB of checked-out file content. Deployment-level disk and memory
+limits are still required because checkout occurs before this post-clone size
+check.
+
+## Runtime settings
+
+- `SCANNER_API_BASE_URL`: API origin; HTTPS required outside localhost.
+- `SCANNER_API_TOKEN`: random secret with at least 32 characters; shared only
+  with the API and this worker.
+- `SCANNER_WORKER_ID`: optional stable identifier (generated when omitted).
+- `SCANNER_POLL_INTERVAL_MS`: optional idle polling delay (2–30 seconds).
+- `SCANNER_GITLAB_BASE_URL`: GitLab HTTPS origin used to validate clone URLs;
+  defaults to `https://gitlab.com`. For self-managed GitLab, set it to exactly
+  the same origin as the API's `GITLAB_BASE_URL`.
+
+The API's internal scanner routes are not browser routes. Protect them with the
+worker bearer token and network-level access controls where available. Never
+place a GitHub installation token or GitLab OAuth access token in a URL, log
+line, database row, process argument or persistent volume. The API resolves
+GitLab tokens by the claimed tenant and connection, serializes refresh-token
+rotation, and returns only the access token for that one leased job. The worker
+uses Git askpass for checkout and keeps the credential out of the clone URL.
+
+## Required isolation at deployment
+
+The container image is not, by itself, a complete sandbox. Run it with:
+- no inbound ports or public ingress;
+- a read-only root filesystem where supported, with a small bounded writable
+  temporary directory;
+- CPU, memory, process-count, disk and wall-clock limits;
+- no host mounts, Docker socket, cloud metadata access or database network path;
+- outbound network access restricted to the API, configured GitHub/GitLab
+  origins and scanner services/rule registries required by the selected tools;
+- a dedicated service identity and rotated worker API credential.
+
+Do not run untrusted repository code. A future build/test-analysis feature must
+use a separate, stronger sandbox and an explicit approval model.
+
+## Result handling
+
+Only normalized fields are accepted by the API: tool, stable external finding
+identifier, title, description, severity and relative file path. Gitleaks runs
+with full redaction, and the worker deliberately discards secret/match values.
+Raw scanner output is not uploaded or persisted.
+
+A queued scan is not a successful scan. Suspended GitHub installations,
+disconnected repositories, archived projects and inactive GitLab connections
+are excluded from new claims. The job becomes completed only after all three
+tools return parseable reports and the API accepts the results. If a tool
+fails, the job is marked failed and no successful result is implied.
+
+## Beta gate
+
+Before enabling this worker for external testers, build and run it against
+dedicated GitHub and GitLab fixture repositories containing known safe SAST,
+dependency and secret-detection test cases. Verify false-positive handling,
+output limits, resource limits, lease expiry/retry behavior, token redaction,
+provider-origin enforcement and tenant isolation. Do not connect customer
+repositories until this acceptance is complete.

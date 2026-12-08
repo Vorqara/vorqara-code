@@ -23,6 +23,13 @@ npm-debug.log*
 yarn-debug.log*
 pnpm-debug.log*
 
+# Vercel project metadata
+.vercel/
+
+# Private key files
+*.pem
+*.key
+
 # Local editor and operating system files
 .vscode/
 .idea/

@@ -5,7 +5,7 @@ Product: Vorqara Code
 Company: Vorqara Technologies
 Tagline: Security and infrastructure, connected.
 Initial delivery model: SaaS-first
-Initial source-control integrations: GitHub, followed by GitLab
+Initial source-control integrations: GitHub and GitLab (GitHub delivered first; GitLab scan execution implemented in code and awaiting live provider acceptance)
 
 ## 1. Product purpose
 
@@ -49,7 +49,7 @@ Exact prices, currencies, trial length, quotas and payment-provider selection re
 ### Self-serve onboarding and upgrade path
 
 1. Developer signs up with email verification and creates a personal workspace automatically.
-2. Developer connects GitHub through a least-privilege GitHub App installation and selects repositories.
+2. Developer connects GitHub through a least-privilege GitHub App installation or GitLab through OAuth PKCE, then selects repositories/projects.
 3. Developer runs an initial scan and receives real findings.
 4. Usage and plan limits are visible before a user hits a limit; never silently truncate scans or hide existing findings.
 5. Developer can subscribe monthly or annually, manage billing, update payment method and cancel without contacting sales.
@@ -73,7 +73,7 @@ Exact prices, currencies, trial length, quotas and payment-provider selection re
 ### Repository and organisation management
 - Organisation and workspace onboarding.
 - GitHub App installation and repository selection.
-- GitLab integration in a later delivery phase.
+- GitLab OAuth PKCE, encrypted token lifecycle, project inventory and provider-neutral scan execution are implemented in code; live provider and staging acceptance remain release gates.
 - Repository metadata, default branch and integration health.
 - Role-based access and auditable administration.
 
@@ -160,8 +160,9 @@ Exit criteria: users can securely onboard a repository; access is tenant-scoped;
 - Semgrep, OSV-Scanner and Gitleaks integration.
 - Output normalisation, deduplication and finding persistence.
 - Scan history, finding detail and triage UI.
+- GitHub and GitLab repository admission and provider-aware scanner checkout.
 
-Exit criteria: a controlled GitHub repository can be scanned end-to-end; results are reproducible, traceable and tenant-isolated; malicious repository input cannot escape the worker boundary.
+Exit criteria: controlled GitHub and GitLab repositories can be scanned end-to-end in staging; results are reproducible, traceable and tenant-isolated; malicious repository input cannot escape the worker boundary.
 
 ### Phase 3 — Security intelligence and remediation
 - Evidence-grounded AI explanations and prioritisation assistance.
@@ -171,14 +172,13 @@ Exit criteria: a controlled GitHub repository can be scanned end-to-end; results
 
 Exit criteria: AI output is clearly distinguished from scanner evidence; repository writes require explicit human approval; model output cannot execute arbitrary commands.
 
-### Phase 4 — Policies, reporting and GitLab
+### Phase 4 — Policies, reporting and operational readiness
 - Policy management and explainable CI gates.
 - Baseline-aware enforcement and auditable exceptions.
 - Reporting and export.
-- GitLab integration.
 - Operational monitoring, retention controls and recovery testing.
 
-Exit criteria: policy outcomes are testable and auditable; GitLab integration has equivalent permission and isolation controls; operational runbooks exist.
+Exit criteria: policy outcomes are testable and auditable; reporting and export are access-controlled; operational runbooks and recovery drills exist.
 
 ## 6. Non-goals for the initial release
 

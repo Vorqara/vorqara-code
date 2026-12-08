@@ -1,0 +1,11 @@
+title = "Vorqara scanner fixture configuration"
+
+[extend]
+useDefault = true
+
+[[rules]]
+id = "vorqara-test-secret"
+description = "Synthetic marker used only to verify scanner redaction"
+regex = '''VORQARA_TEST_SECRET_[A-Z0-9]{20}'''
+secretGroup = 0
+entropy = 0
