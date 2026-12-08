@@ -46,6 +46,18 @@ jobs:
       - name: Test email authentication service and cookie controls
         run: npm run test:auth
 
+  api-image:
+    name: Build API runtime image
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Build API runtime image
+        run: docker build -f infrastructure/api.Dockerfile -t vorqara-code-api:ci .
+
   database-migrations:
     name: PostgreSQL migration and tenant isolation tests
     runs-on: ubuntu-latest
