@@ -441,7 +441,7 @@ export default function HomePage() {
                               <small>This is an AI-generated advisory. It does not change finding status or severity and has not modified your repository.</small>
                             </div>
                           );
-                        })()}}
+                        })()}
                       </div>
                     ))}
                   </div>
