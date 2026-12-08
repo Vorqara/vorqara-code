@@ -10,7 +10,9 @@ function verifierFrom(request: Request): string | null {
   if(!header) return null;
   const matches=header.split(";").map(v=>v.trim()).filter(v=>v.startsWith(COOKIE+"="));
   if(matches.length!==1) return null;
-  const value=matches[0].slice(COOKIE.length+1);
+  const match=matches[0];
+  if(!match) return null;
+  const value=match.slice(COOKIE.length+1);
   return /^[A-Za-z0-9_-]{60,80}$/.test(value)?value:null;
 }
 
