@@ -23,6 +23,7 @@ psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f migrations/0016_ai_security_analysis_
 psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f migrations/0017_gitlab_oauth_and_project_inventory.sql
 psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f migrations/0018_scan_policy_gates.sql
 psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f migrations/0019_canonical_findings.sql
+psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f migrations/0020_provider_neutral_scan_queue.sql
 psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f migrations/tests/0002_assertions.sql
 psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f migrations/tests/0008_active_workspace_selection.sql
 psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f migrations/tests/0009_github_app_installations.sql
@@ -35,5 +36,6 @@ psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f migrations/tests/0015_0016_ai_securit
 psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f migrations/tests/0017_gitlab_oauth_and_project_inventory.sql
 psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f migrations/tests/0018_scan_policy_gates.sql
 psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f migrations/tests/0019_canonical_findings.sql
+psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f migrations/tests/0020_provider_neutral_scan_queue.sql
 
-echo "Database migrations, tenant isolation, auth, GitHub integration, scan queue and one-time setup state, GitHub webhook, scoped installation inventory and AI, GitLab scan-policy and canonical finding identity tenant isolation tests passed."
+echo "Database migrations, tenant isolation, auth, GitHub integration, scan queue and one-time setup state, GitHub webhook, scoped installation inventory and AI, GitLab scan-policy, canonical finding identity and provider-neutral GitLab queue tenant isolation tests passed."
