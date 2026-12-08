@@ -90,6 +90,7 @@ email API keys, database credentials or scanner worker tokens.
 ## GitHub App and scanner operations
 
 - [GitHub App setup](docs/GITHUB_APP_SETUP.md)
+- [Deployment and URL configuration](docs/DEPLOYMENT.md)
 - [Scanner worker operations](docs/SCANNER_WORKER.md)
 - [Database migration sequence](migrations/README.md)
 
