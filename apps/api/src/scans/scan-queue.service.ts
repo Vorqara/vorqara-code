@@ -64,7 +64,7 @@ export class ScanQueueService {
     return this.db.withMembership(context.identityId, context.workspaceId, async (run) => {
       const result = await run(
         `SELECT j.id, j.status, j.requested_ref, j.attempts, j.error_code,
-                j.created_at, j.started_at, j.finished_at, gr.full_name,
+                j.created_at, j.started_at, j.finished_at, j.policy_status, gr.full_name,
                 COUNT(DISTINCT f.id)::int AS finding_count
          FROM app.scan_jobs j
          JOIN app.github_repositories gr
@@ -80,7 +80,7 @@ export class ScanQueueService {
       return result.rows.map((row) => ({
         id: String(row.id), repository: String(row.full_name), status: String(row.status),
         requestedRef: String(row.requested_ref), attempts: Number(row.attempts),
-        findingCount: Number(row.finding_count), errorCode: row.error_code ? String(row.error_code) : null,
+        findingCount: Number(row.finding_count), policyStatus: String(row.policy_status), errorCode: row.error_code ? String(row.error_code) : null,
         createdAt: row.created_at, startedAt: row.started_at, finishedAt: row.finished_at,
       }));
     });
@@ -139,6 +139,60 @@ export class ScanQueueService {
         [context.workspaceId, context.identityId, findingId, jobId, state],
       );
       return { id: String(row.id), state: String(row.state), resolvedAt: row.resolved_at };
+    });
+  }
+
+  async getPolicy(context: WorkspaceAuthContext) {
+    return this.db.withMembership(context.identityId, context.workspaceId, async (run) => {
+      const result = await run(
+        "SELECT enabled,fail_on_severity,fail_on_scanner_error,updated_at FROM app.scan_policies WHERE tenant_id=$1 LIMIT 1",
+        [context.workspaceId],
+      );
+      const row = result.rows[0];
+      return row ? {
+        configured: true, enabled: row.enabled === true,
+        failOnSeverity: String(row.fail_on_severity),
+        failOnScannerError: row.fail_on_scanner_error === true,
+        updatedAt: row.updated_at,
+      } : { configured: false, enabled: false, failOnSeverity: "high", failOnScannerError: true, updatedAt: null };
+    });
+  }
+
+  async updatePolicy(context: WorkspaceAuthContext, input: { enabled: boolean; failOnSeverity: string; failOnScannerError: boolean }) {
+    if (context.role !== "owner" && context.role !== "admin") throw new ForbiddenException("Workspace owner or admin access is required to change scan policy");
+    if (typeof input.enabled !== "boolean" || typeof input.failOnScannerError !== "boolean" ||
+        !["critical","high","medium","low","info"].includes(input.failOnSeverity)) {
+      throw new BadRequestException("Scan policy settings are invalid");
+    }
+    return this.db.withMembership(context.identityId, context.workspaceId, async (run) => {
+      const result = await run(
+        "INSERT INTO app.scan_policies (tenant_id,enabled,fail_on_severity,fail_on_scanner_error,created_by,updated_by) " +
+        "VALUES ($1,$2,$3,$4,$5,$5) ON CONFLICT (tenant_id) DO UPDATE SET " +
+        "enabled=EXCLUDED.enabled,fail_on_severity=EXCLUDED.fail_on_severity,fail_on_scanner_error=EXCLUDED.fail_on_scanner_error,updated_by=EXCLUDED.updated_by,updated_at=now() " +
+        "RETURNING enabled,fail_on_severity,fail_on_scanner_error,updated_at",
+        [context.workspaceId,input.enabled,input.failOnSeverity,input.failOnScannerError,context.identityId],
+      );
+      await run(
+        "INSERT INTO app.audit_log (tenant_id,actor_id,action,detail) VALUES ($1,$2,'scan.policy.updated',$3::jsonb)",
+        [context.workspaceId,context.identityId,JSON.stringify(input)],
+      );
+      const row=result.rows[0];
+      return { configured:true,enabled:row.enabled,failOnSeverity:row.fail_on_severity,failOnScannerError:row.fail_on_scanner_error,updatedAt:row.updated_at };
+    });
+  }
+
+  async policyEvaluation(context: WorkspaceAuthContext, jobId: string) {
+    if (!UUID.test(jobId)) throw new BadRequestException("A valid scan job ID is required");
+    return this.db.withMembership(context.identityId, context.workspaceId, async (run) => {
+      const result = await run(
+        "SELECT j.id AS scan_job_id,j.policy_status,e.status,e.blocking_finding_count,e.scanner_failure_count,e.detail,e.evaluated_at " +
+        "FROM app.scan_jobs j LEFT JOIN app.scan_policy_evaluations e ON e.tenant_id=j.tenant_id AND e.scan_job_id=j.id " +
+        "WHERE j.tenant_id=$1 AND j.id=$2",
+        [context.workspaceId,jobId],
+      );
+      const row=result.rows[0];
+      if (!row) throw new NotFoundException("Scan job not found in this workspace");
+      return { scanJobId:String(row.scan_job_id),status:String(row.status ?? row.policy_status),blockingFindingCount:Number(row.blocking_finding_count ?? 0),scannerFailureCount:Number(row.scanner_failure_count ?? 0),detail:row.detail ?? {},evaluatedAt:row.evaluated_at ?? null };
     });
   }
 

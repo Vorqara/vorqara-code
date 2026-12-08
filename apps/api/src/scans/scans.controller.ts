@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Post, Patch, Param, BadRequestException, UseGuards } from "@nestjs/common";
+import { Body, Controller, Get, Post, Patch, Put, Param, BadRequestException, UseGuards } from "@nestjs/common";
 import { CurrentWorkspace } from "../auth/current-workspace.decorator";
 import { WorkspaceAuthContext, WorkspaceAuthGuard } from "../auth/workspace-auth.guard";
 import { ScanQueueService } from "./scan-queue.service";
@@ -22,6 +22,23 @@ export class ScansController {
       githubRepositoryId: value.githubRepositoryId,
       requestedRef: value.requestedRef as string | undefined,
     });
+  }
+
+  @Get("policy")
+  getPolicy(@CurrentWorkspace() context: WorkspaceAuthContext) {
+    return this.scans.getPolicy(context);
+  }
+
+  @Put("policy")
+  updatePolicy(@CurrentWorkspace() context: WorkspaceAuthContext, @Body() body: unknown) {
+    if (!body || typeof body !== "object" || Array.isArray(body)) throw new BadRequestException("A scan policy is required");
+    const value=body as Record<string,unknown>;
+    return this.scans.updatePolicy(context,{enabled:value.enabled as boolean,failOnSeverity:String(value.failOnSeverity ?? ""),failOnScannerError:value.failOnScannerError as boolean});
+  }
+
+  @Get(":jobId/policy")
+  policyEvaluation(@CurrentWorkspace() context: WorkspaceAuthContext,@Param("jobId") jobId:string) {
+    return this.scans.policyEvaluation(context,jobId);
   }
 
   @Get()

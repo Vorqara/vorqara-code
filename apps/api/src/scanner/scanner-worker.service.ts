@@ -120,16 +120,43 @@ export class ScannerWorkerService {
           );
         }
       }
+      const policyResult = await run(
+        "SELECT id,fail_on_severity,fail_on_scanner_error FROM app.scan_policies WHERE tenant_id=$1 AND enabled=true LIMIT 1",
+        [input.tenantId],
+      );
+      let policyStatus = "not_evaluated";
+      if (policyResult.rows[0]) {
+        const policy = policyResult.rows[0];
+        const severities = ["critical","high","medium","low","info"];
+        const threshold = severities.indexOf(String(policy.fail_on_severity));
+        const blockingSeverities = severities.slice(0, threshold + 1);
+        const counts = await run(
+          "SELECT COUNT(*)::int AS blocking_count FROM app.findings f " +
+          "JOIN app.scans s ON s.tenant_id=f.tenant_id AND s.id=f.scan_id " +
+          "WHERE f.tenant_id=$1 AND s.scan_job_id=$2 AND f.severity=ANY($3::text[])",
+          [input.tenantId,input.jobId,blockingSeverities],
+        );
+        const blockingCount = Number(counts.rows[0]?.blocking_count ?? 0);
+        const scannerFailures = tools.filter((item) => item.status === "failed").length;
+        policyStatus = blockingCount > 0 || (scannerFailures > 0 && policy.fail_on_scanner_error === true)
+          ? "failed" : scannerFailures > 0 ? "warning" : "passed";
+        await run(
+          "INSERT INTO app.scan_policy_evaluations (tenant_id,scan_job_id,policy_id,status,blocking_finding_count,scanner_failure_count,detail) " +
+          "VALUES ($1,$2,$3,$4,$5,$6,$7::jsonb)",
+          [input.tenantId,input.jobId,policy.id,policyStatus,blockingCount,scannerFailures,
+            JSON.stringify({ failOnSeverity: policy.fail_on_severity, failOnScannerError: policy.fail_on_scanner_error, blockingSeverities })],
+        );
+      }
       await run(
-        `UPDATE app.scan_jobs SET status = $3, worker_id = NULL, lease_expires_at = NULL,
+        `UPDATE app.scan_jobs SET status = $3, policy_status=$5, worker_id = NULL, lease_expires_at = NULL,
            finished_at = now(), error_code = $4 WHERE tenant_id = $1 AND id = $2`,
         [input.tenantId, input.jobId, allCompleted ? "completed" : "failed",
-          allCompleted ? null : "scanner_execution_failed"],
+          allCompleted ? null : "scanner_execution_failed", policyStatus],
       );
       await run(
         `INSERT INTO app.audit_log (tenant_id, actor_id, action, detail)
-         VALUES ($1, $2, 'scan.completed', jsonb_build_object('scan_job_id', $3::text, 'status', $4))`,
-        [input.tenantId, job.requested_by, input.jobId, allCompleted ? "completed" : "failed"],
+         VALUES ($1, $2, 'scan.completed', jsonb_build_object('scan_job_id', $3::text, 'status', $4, 'policy_status', $5))`,
+        [input.tenantId, job.requested_by, input.jobId, allCompleted ? "completed" : "failed", policyStatus],
       );
       return input.tenantId;
     });

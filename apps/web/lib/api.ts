@@ -50,6 +50,7 @@ export type ScanJob = {
   id: string;
   repository: string;
   status: "queued" | "running" | "completed" | "failed" | "cancelled";
+  policyStatus?: "not_evaluated" | "passed" | "failed" | "warning";
   requestedRef: string;
   attempts: number;
   findingCount: number;
