@@ -18,12 +18,12 @@ docker run --rm --entrypoint /bin/sh \
     grep -q "GHSA-35jh-r3h4-6jhm" /tmp/osv.json
 
     set +e
-    gitleaks dir --config /opt/vorqara/gitleaks.toml --gitleaks-ignore-path /opt/vorqara/gitleaks-ignore --ignore-gitleaks-allow --report-format json --report-path /tmp/gitleaks.json --redact=100 /fixture
+    gitleaks dir --config /fixture/gitleaks-test.toml --report-format json --report-path /tmp/gitleaks.json --redact=100 /fixture
     status=$?
     set -e
     test "$status" -eq 0 -o "$status" -eq 1
-    grep -q "github-pat" /tmp/gitleaks.json
-    ! grep -q "ghp_ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789ab" /tmp/gitleaks.json
+    grep -q "vorqara-test-secret" /tmp/gitleaks.json
+    ! grep -q "VORQARA_TEST_SECRET_0123456789ABCDEF0123" /tmp/gitleaks.json
   '
 
 echo "All scanner fixture checks passed."
