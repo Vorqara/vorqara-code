@@ -95,7 +95,7 @@ export class AiSecurityIntelligenceService {
     const apiKey = process.env.AI_API_KEY;
     const model = process.env.AI_MODEL;
     if (!apiKey || !model) throw new ServiceUnavailableException("AI provider is not configured; scanning and triage remain available");
-    const baseUrl = (process.env.AI_API_BASE_URL || "https://api.openai.com/v1").replace(/\\/$/, "");
+    const baseUrl = (process.env.AI_API_BASE_URL || "https://api.openai.com/v1").replace(/\/+$/, "");
     let providerUrl: URL;
     try { providerUrl = new URL(baseUrl); } catch { throw new ServiceUnavailableException("AI provider URL is invalid"); }
     if (providerUrl.protocol !== "https:" && !(process.env.NODE_ENV !== "production" && providerUrl.hostname === "localhost")) {
