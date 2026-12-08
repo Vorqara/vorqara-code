@@ -27,12 +27,15 @@ export function decrypt(value: Buffer, key: Buffer): string {
   return Buffer.concat([decipher.update(value.subarray(28)), decipher.final()]).toString("utf8");
 }
 export function safeProject(project: GitLabProject, origin = "https://gitlab.com"): boolean {
+  const path = project?.path_with_namespace;
   return Number.isSafeInteger(project?.id) && project.id > 0 &&
     typeof project.name === "string" && project.name.length > 0 && project.name.length <= 255 &&
-    typeof project.path_with_namespace === "string" && /^[A-Za-z0-9_.\/-]{1,500}$/.test(project.path_with_namespace) &&
-    project.web_url === `${origin}/${project.path_with_namespace}` &&
-    project.http_url_to_repo === `${origin}/${project.path_with_namespace}.git` &&
-    ["private","internal","public"].includes(project.visibility) && typeof project.archived === "boolean";
+    typeof path === "string" && /^[A-Za-z0-9_.-]+(?:\\/[A-Za-z0-9_.-]+)*$/.test(path) &&
+    path.split("/").every((part) => part !== "." && part !== "..") &&
+    project.web_url === `${origin}/${path}` &&
+    project.http_url_to_repo === `${origin}/${path}.git` &&
+    ["private", "internal", "public"].includes(project.visibility) &&
+    typeof project.archived === "boolean";
 }
 
 @Injectable()
