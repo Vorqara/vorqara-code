@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { randomUUID } from "node:crypto";
 import { normalizeGitleaks, normalizeOsv, normalizeSemgrep } from "./normalizers.js";
+import { validateCloneUrl } from "./checkout.js";
 
 const execFile = promisify(execFileCallback);
 const API_BASE = required("SCANNER_API_BASE_URL").replace(/\/$/, "");
@@ -100,38 +101,12 @@ async function sanitizeRepositoryTree(directory: string, budget = { files: 0, by
   }
 }
 
-function validatedCloneUrl(job: Job): string {
-  let target: URL;
-  try { target = new URL(job.cloneUrl); } catch { throw new Error("Claimed repository URL is invalid"); }
-  if (target.protocol !== "https:" || target.username || target.password || target.search || target.hash) {
-    throw new Error("Claimed repository URL failed validation");
-  }
-  if (job.provider === "github") {
-    if (target.origin !== "https://github.com" ||
-        !/^\/[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+\.git$/.test(target.pathname)) {
-      throw new Error("Claimed GitHub repository URL failed validation");
-    }
-  } else if (job.provider === "gitlab") {
-    let configured: URL;
-    try { configured = new URL(process.env.SCANNER_GITLAB_BASE_URL || "https://gitlab.com"); }
-    catch { throw new Error("SCANNER_GITLAB_BASE_URL is invalid"); }
-    if (configured.protocol !== "https:" || configured.username || configured.password ||
-        configured.pathname !== "/" || configured.search || configured.hash || target.origin !== configured.origin ||
-        !/^\/[A-Za-z0-9_.-]+(?:\/[A-Za-z0-9_.-]+)+\.git$/.test(target.pathname)) {
-      throw new Error("Claimed GitLab repository URL failed validation");
-    }
-  } else {
-    throw new Error("Claimed scan provider is unsupported");
-  }
-  return target.toString();
-}
-
 async function processJob(job: Job, repositoryToken: string): Promise<void> {
   if (!/^(?![-.])(?!.*\.\.)(?!.*\\)(?!.*\s)[A-Za-z0-9._/-]{1,200}$/.test(job.requestedRef) ||
       !repositoryToken || repositoryToken.length < 10) {
     throw new Error("Claimed repository metadata failed validation");
   }
-  const cloneUrl = validatedCloneUrl(job);
+  const cloneUrl = validateCloneUrl(job.provider, job.cloneUrl, process.env.SCANNER_GITLAB_BASE_URL || 'https://gitlab.com');
   const root = await mkdtemp(join(tmpdir(), "vorqara-scan-"));
   const checkout = join(root, "source");
   const askpass = join(root, "git-askpass.sh");
