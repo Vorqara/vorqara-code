@@ -110,9 +110,12 @@ export class ScanQueueService {
     return this.db.withMembership(context.identityId, context.workspaceId, async (run) => {
       const result = await run(
         `SELECT f.id, f.tool, f.external_id, f.title, f.description, f.severity,
-                f.state, f.file_path, f.detected_at, f.resolved_at
+                cf.state, f.file_path, f.detected_at, cf.resolved_at,
+                cf.id AS canonical_finding_id
          FROM app.findings f
          JOIN app.scans s ON s.tenant_id = f.tenant_id AND s.id = f.scan_id
+         JOIN app.canonical_findings cf
+           ON cf.tenant_id = f.tenant_id AND cf.id = f.canonical_finding_id
          WHERE f.tenant_id = $1 AND s.scan_job_id = $2
          ORDER BY CASE f.severity
            WHEN 'critical' THEN 1 WHEN 'high' THEN 2 WHEN 'medium' THEN 3
@@ -140,14 +143,18 @@ export class ScanQueueService {
     }
     return this.db.withMembership(context.identityId, context.workspaceId, async (run) => {
       const updated = await run(
-        `UPDATE app.findings f
+        `UPDATE app.canonical_findings cf
          SET state = $4,
-             resolved_at = CASE WHEN $4 = 'resolved' THEN now() ELSE NULL END
-         FROM app.scans s
-         WHERE f.tenant_id = $1 AND f.id = $3
-           AND s.tenant_id = f.tenant_id AND s.id = f.scan_id
-           AND s.scan_job_id = $2
-         RETURNING f.id, f.state, f.resolved_at`,
+             resolved_at = CASE WHEN $4 = 'resolved' THEN now() ELSE NULL END,
+             updated_at = now()
+         WHERE cf.tenant_id = $1
+           AND cf.id = (
+             SELECT f.canonical_finding_id
+             FROM app.findings f
+             JOIN app.scans s ON s.tenant_id = f.tenant_id AND s.id = f.scan_id
+             WHERE f.tenant_id = $1 AND f.id = $3 AND s.scan_job_id = $2
+           )
+         RETURNING cf.id, cf.state, cf.resolved_at`,
         [context.workspaceId, jobId, findingId, state],
       );
       const row = updated.rows[0];
