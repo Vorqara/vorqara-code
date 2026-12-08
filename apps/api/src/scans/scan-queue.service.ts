@@ -9,54 +9,85 @@ const REF = /^(?![-.])(?!.*\.\.)(?!.*\/$)(?!.*\\)(?!.*[\s~^:?*\[])(?!.*\.lock$)[
 export class ScanQueueService {
   constructor(private readonly db: DatabaseService) {}
 
-  async create(context: WorkspaceAuthContext, input: { githubRepositoryId: string; requestedRef?: string }) {
-    if (!["owner", "admin", "member"].includes(context.role)) {
-      throw new ForbiddenException("Viewer access cannot start scans");
+  async create(context: WorkspaceAuthContext, input: { githubRepositoryId?: string; gitlabProjectId?: string; requestedRef?: string }) {
+    if (!["owner", "admin", "member"].includes(context.role)) throw new ForbiddenException("Viewer access cannot start scans");
+    const githubSelected = typeof input.githubRepositoryId === "string";
+    const gitlabSelected = typeof input.gitlabProjectId === "string";
+    if (githubSelected === gitlabSelected ||
+        (githubSelected && !UUID.test(input.githubRepositoryId!)) ||
+        (gitlabSelected && !UUID.test(input.gitlabProjectId!))) {
+      throw new BadRequestException("Provide exactly one valid GitHub repository ID or GitLab project ID");
     }
-    if (!UUID.test(input.githubRepositoryId)) throw new BadRequestException("A valid repository ID is required");
 
     return this.db.withMembership(context.identityId, context.workspaceId, async (run) => {
-      const repository = await run(
-        `SELECT id, scan_repository_id, default_branch
-         FROM app.github_repositories
-         WHERE tenant_id = $1 AND id = $2 AND disconnected_at IS NULL
-           AND archived = false AND scan_repository_id IS NOT NULL
-         LIMIT 1`,
-        [context.workspaceId, input.githubRepositoryId],
-      );
-      const row = repository.rows[0];
-      if (!row) throw new NotFoundException("Active GitHub repository not found in this workspace");
-      // Serialize queue admissions within this tenant so concurrent requests cannot exceed quotas.
+      let provider: "github" | "gitlab";
+      let githubRepositoryId: string | null = null;
+      let gitlabProjectId: string | null = null;
+      let repositoryId: string;
+      let defaultBranch: string | null;
+      if (githubSelected) {
+        const repository = await run(
+          `SELECT id, scan_repository_id, default_branch FROM app.github_repositories
+           WHERE tenant_id = $1 AND id = $2 AND disconnected_at IS NULL
+             AND archived = false AND scan_repository_id IS NOT NULL LIMIT 1`,
+          [context.workspaceId, input.githubRepositoryId],
+        );
+        const row = repository.rows[0];
+        if (!row) throw new NotFoundException("Active GitHub repository not found in this workspace");
+        provider = "github";
+        githubRepositoryId = String(row.id);
+        repositoryId = String(row.scan_repository_id);
+        defaultBranch = row.default_branch ? String(row.default_branch) : null;
+      } else {
+        const projectResult = await run(
+          `SELECT gp.id, gp.name, gp.http_url_to_repo, gp.default_branch
+           FROM app.gitlab_projects gp
+           JOIN app.gitlab_connections gc ON gc.tenant_id = gp.tenant_id AND gc.id = gp.connection_id
+           WHERE gp.tenant_id = $1 AND gp.id = $2 AND gp.disconnected_at IS NULL
+             AND gp.archived = false AND gc.status = 'active' LIMIT 1`,
+          [context.workspaceId, input.gitlabProjectId],
+        );
+        const project = projectResult.rows[0];
+        if (!project) throw new NotFoundException("Active GitLab project not found in this workspace");
+        provider = "gitlab";
+        gitlabProjectId = String(project.id);
+        defaultBranch = project.default_branch ? String(project.default_branch) : null;
+        const sharedRepository = await run(
+          `INSERT INTO app.repositories (tenant_id, name, remote_url) VALUES ($1, $2, $3)
+           ON CONFLICT (tenant_id, remote_url) DO UPDATE SET name = EXCLUDED.name RETURNING id`,
+          [context.workspaceId, String(project.name), String(project.http_url_to_repo)],
+        );
+        if (!sharedRepository.rows[0]?.id) throw new Error("GitLab repository identity could not be created");
+        repositoryId = String(sharedRepository.rows[0].id);
+      }
+
       await run("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))", [context.workspaceId]);
       const pending = await run(
         `SELECT COUNT(*)::int AS tenant_pending,
                 COUNT(*) FILTER (WHERE requested_by = $2)::int AS member_pending
-         FROM app.scan_jobs
-         WHERE tenant_id = $1 AND status IN ('queued', 'running')`,
+         FROM app.scan_jobs WHERE tenant_id = $1 AND status IN ('queued', 'running')`,
         [context.workspaceId, context.identityId],
       );
       const counts = pending.rows[0];
       if (Number(counts?.tenant_pending ?? 0) >= 50 || Number(counts?.member_pending ?? 0) >= 5) {
         throw new HttpException("The workspace or member has reached the active scan queue limit", HttpStatus.TOO_MANY_REQUESTS);
       }
-      const requestedRef = input.requestedRef?.trim() || (row.default_branch ? String(row.default_branch) : "");
-      if (!REF.test(requestedRef) || requestedRef.length > 200) {
-        throw new BadRequestException("The requested branch or tag is invalid");
-      }
+      const requestedRef = input.requestedRef?.trim() || defaultBranch || "";
+      if (!REF.test(requestedRef) || requestedRef.length > 200) throw new BadRequestException("The requested branch or tag is invalid");
       const created = await run(
         `INSERT INTO app.scan_jobs
-          (tenant_id, github_repository_id, repository_id, requested_by, requested_ref)
-         VALUES ($1, $2, $3, $4, $5)
+          (tenant_id, provider, github_repository_id, gitlab_project_id, repository_id, requested_by, requested_ref)
+         VALUES ($1, $2, $3, $4, $5, $6, $7)
          RETURNING id, status, requested_ref, created_at`,
-        [context.workspaceId, row.id, row.scan_repository_id, context.identityId, requestedRef],
+        [context.workspaceId, provider, githubRepositoryId, gitlabProjectId, repositoryId, context.identityId, requestedRef],
       );
       const job = created.rows[0];
       await run(
         `INSERT INTO app.audit_log (tenant_id, actor_id, action, detail)
-         VALUES ($1, $2, 'scan.requested', jsonb_build_object('scan_job_id', $3::text))`,
-        [context.workspaceId, context.identityId, job.id],
+         VALUES ($1, $2, 'scan.requested', jsonb_build_object('scan_job_id', $3::text, 'provider', $4))`,
+        [context.workspaceId, context.identityId, job.id, provider],
       );
-      return { id: String(job.id), status: String(job.status), requestedRef: String(job.requested_ref), createdAt: job.created_at };
+      return { id: String(job.id), provider, status: String(job.status), requestedRef: String(job.requested_ref), createdAt: job.created_at };
     });
   }
 
@@ -65,7 +96,7 @@ export class ScanQueueService {
     if (!UUID.test(jobId)) throw new BadRequestException("A valid scan job ID is required");
     const previous = await this.db.withMembership(context.identityId, context.workspaceId, async (run) => {
       const result = await run(
-        `SELECT github_repository_id, requested_ref, status
+        `SELECT provider, github_repository_id, gitlab_project_id, requested_ref, status
          FROM app.scan_jobs WHERE tenant_id = $1 AND id = $2 LIMIT 1`,
         [context.workspaceId, jobId],
       );
@@ -74,7 +105,7 @@ export class ScanQueueService {
       if (![ "completed", "failed", "cancelled" ].includes(String(row.status))) {
         throw new ConflictException("A scan can only be repeated after the previous job reaches a terminal state");
       }
-      return { githubRepositoryId: String(row.github_repository_id), requestedRef: String(row.requested_ref) };
+      return { ...(row.provider === 'gitlab' ? { gitlabProjectId: String(row.gitlab_project_id) } : { githubRepositoryId: String(row.github_repository_id) }), requestedRef: String(row.requested_ref) };
     });
     // Reuse normal admission, quota, active-repository and ref validation.
     return this.create(context, previous);
@@ -84,7 +115,7 @@ export class ScanQueueService {
     return this.db.withMembership(context.identityId, context.workspaceId, async (run) => {
       const result = await run(
         `SELECT j.id, j.status, j.requested_ref, j.attempts, j.error_code,
-                j.created_at, j.started_at, j.finished_at, j.policy_status, gr.full_name,
+                j.created_at, j.started_at, j.finished_at, j.policy_status, j.provider,\n                COALESCE(gr.full_name, gp.path_with_namespace) AS full_name,
                 COUNT(DISTINCT f.id)::int AS finding_count
          FROM app.scan_jobs j
          JOIN app.github_repositories gr
@@ -92,13 +123,13 @@ export class ScanQueueService {
          LEFT JOIN app.scans s ON s.tenant_id = j.tenant_id AND s.scan_job_id = j.id
          LEFT JOIN app.findings f ON f.tenant_id = s.tenant_id AND f.scan_id = s.id
          WHERE j.tenant_id = $1
-         GROUP BY j.id, gr.full_name
+         GROUP BY j.id, gr.full_name, gp.path_with_namespace
          ORDER BY j.created_at DESC
          LIMIT 100`,
         [context.workspaceId],
       );
       return result.rows.map((row) => ({
-        id: String(row.id), repository: String(row.full_name), status: String(row.status),
+        id: String(row.id), provider: String(row.provider), repository: String(row.full_name), status: String(row.status),
         requestedRef: String(row.requested_ref), attempts: Number(row.attempts),
         findingCount: Number(row.finding_count), policyStatus: String(row.policy_status), errorCode: row.error_code ? String(row.error_code) : null,
         createdAt: row.created_at, startedAt: row.started_at, finishedAt: row.finished_at,
