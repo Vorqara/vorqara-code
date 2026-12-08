@@ -1,6 +1,6 @@
 # Scanner provider architecture
 
-Status: design baseline; implementation is not enabled by this document.
+Status: provider-neutral queue migration and API/worker integration are implemented on `feature/gitlab-scan-execution-2026-12-08`; automated verification and staging acceptance remain required. This does not authorize external customer scanning.
 
 ## Goals
 
@@ -20,7 +20,7 @@ Support GitHub and GitLab through one tenant-scoped scan lifecycle without weake
 
 ## Database transition
 
-The existing scan queue has a non-null GitHub repository foreign key and the SECURITY DEFINER claim function joins GitHub installation metadata. A safe provider transition therefore requires one reviewed migration that:
+Migration `0020_provider_neutral_scan_queue.sql` now performs the provider transition and replaces the SECURITY DEFINER claim function. It:
 
 1. Adds a provider discriminator and nullable provider-specific foreign keys to scan jobs, with a CHECK constraint requiring exactly one provider reference.
 2. Adds a generic repository mapping to GitLab project inventory, with a tenant-consistent composite foreign key.
@@ -34,7 +34,7 @@ Do not split this transition into a schema-only release that creates scan jobs t
 
 ## API and worker contract
 
-The authenticated workspace API accepts a provider plus the provider's inventory ID, resolves the active source under membership/RLS, enforces the existing queue quotas and requested-ref validation, then creates a provider-bound scan job.
+The authenticated workspace API accepts exactly one GitHub repository ID or GitLab project ID, resolves the active source under membership/RLS, enforces the existing queue quotas and requested-ref validation, then creates a provider-bound scan job. GitLab project admission maps the validated project URL to the shared `app.repositories` identity.
 
 The internal worker claim response contains:
 - job and tenant IDs;
@@ -45,7 +45,7 @@ The internal worker claim response contains:
 
 It must not include stored ciphertext, refresh tokens, OAuth client secrets, or credentials for other repositories.
 
-The worker validates the provider and clone origin again before checkout, uses a credential helper or equivalent protected mechanism rather than command-line URL credentials, disables redirects, scrubs environment/log output, and deletes checkout and credential material after the job.
+The worker validates the provider and clone origin again before checkout, uses Git's askpass helper rather than command-line URL credentials, rejects untrusted origins, keeps tokens out of logs and process arguments, and deletes checkout material after the job.
 
 ## Finding identity and rescan reconciliation
 
@@ -74,4 +74,4 @@ The migration and implementation must define deterministic handling for duplicat
 
 ## Release rule
 
-GitLab scanning stays unavailable until the migration, API, worker, UI, tests and staging provider verification are all complete. GitHub scan behavior must remain regression-tested throughout.
+GitLab scan execution now has queue admission, shared worker claiming, API-side token refresh and provider-aware checkout implementation. It remains unavailable to external testers until CI, UI workflow, GitLab webhook lifecycle, staging provider verification, credential-redaction checks and security acceptance are complete. GitHub scan behavior must remain regression-tested throughout.
