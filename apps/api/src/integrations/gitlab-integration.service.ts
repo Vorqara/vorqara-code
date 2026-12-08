@@ -202,7 +202,7 @@ export class GitlabIntegrationService {
     let imported = 0;
     const seen: string[] = [];
     for (let page=1; page<=20; page++) {
-      const response = await this.gitlabFetch(`/api/v4/projects?membership=true&simple=true&per_page=100&page=${page}&order_by=id&sort=asc`, auth.token);
+      const response = await this.gitlabFetch(`/api/v4/projects?membership=true&per_page=100&page=${page}&order_by=id&sort=asc`, auth.token);
       if (!response.ok) throw new ServiceUnavailableException("GitLab project inventory request failed");
       const projects = await response.json() as unknown;
       if (!Array.isArray(projects) || projects.length > 100) throw new ServiceUnavailableException("GitLab returned an invalid project inventory page");

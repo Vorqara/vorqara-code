@@ -226,7 +226,7 @@ export default function HomePage() {
     }
   }
 
-  async function connectGitLab() { setBusy(true); setError(""); window.location.assign("/api/integrations/gitlab/authorize"); }
+  async function connectGitLab() { setBusy(true); setError(""); try { const result = await apiFetch<{url:string}>("/api/integrations/gitlab/authorize"); window.location.assign(result.url); } catch (cause) { setError(cause instanceof Error ? cause.message : "Unable to start GitLab connection."); setBusy(false); } }
 
   async function refreshGitlabProjects() { setRefreshingGitlab(true); setError(""); setNotice(""); try { const result=await apiFetch<{projectCount:number;complete:boolean}>("/api/integrations/gitlab/projects/refresh",{method:"POST"}); await loadGitlabProjects(); setNotice(`GitLab project inventory refreshed: ${result.projectCount} projects.`+(result.complete?"":" Inventory incomplete; unseen projects were retained.")); } catch(cause) { setError(cause instanceof Error?cause.message:"Unable to refresh GitLab projects."); } finally { setRefreshingGitlab(false); } }
 
