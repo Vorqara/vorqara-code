@@ -1,5 +1,5 @@
 import {
-  BadRequestException, ForbiddenException, Injectable, InternalServerErrorException,
+  BadRequestException, ForbiddenException, Injectable,
   ServiceUnavailableException,
 } from "@nestjs/common";
 import { createCipheriv, createDecipheriv, createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";

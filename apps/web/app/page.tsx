@@ -51,7 +51,9 @@ export default function HomePage() {
     }
   }, []);
 
-  const loadGitlabProjects = useCallback(async () => { try { setGitlabProjects(await apiFetch<GitlabProject[]>("/api/integrations/gitlab/projects")); } catch { setGitlabProjects([]); } }, []);\n\n  const loadRepositories = useCallback(async () => {
+  const loadGitlabProjects = useCallback(async () => { try { setGitlabProjects(await apiFetch<GitlabProject[]>("/api/integrations/gitlab/projects")); } catch { setGitlabProjects([]); } }, []);
+
+  const loadRepositories = useCallback(async () => {
     try {
       const result = await apiFetch<GithubRepository[]>("/api/integrations/github/repositories");
       setRepositories(result);
@@ -217,7 +219,11 @@ export default function HomePage() {
     }
   }
 
-  async function connectGitLab() { setBusy(true); setError(""); window.location.assign("/api/integrations/gitlab/authorize"); }\n\n  async function refreshGitlabProjects() { setRefreshingGitlab(true); setError(""); setNotice(""); try { const result=await apiFetch<{projectCount:number;complete:boolean}>("/api/integrations/gitlab/projects/refresh",{method:"POST"}); await loadGitlabProjects(); setNotice(`GitLab project inventory refreshed: ${result.projectCount} projects.`+(result.complete?"":" Inventory incomplete; unseen projects were retained.")); } catch(cause) { setError(cause instanceof Error?cause.message:"Unable to refresh GitLab projects."); } finally { setRefreshingGitlab(false); } }\n\n  async function refreshGitHubRepositories() {
+  async function connectGitLab() { setBusy(true); setError(""); window.location.assign("/api/integrations/gitlab/authorize"); }
+
+  async function refreshGitlabProjects() { setRefreshingGitlab(true); setError(""); setNotice(""); try { const result=await apiFetch<{projectCount:number;complete:boolean}>("/api/integrations/gitlab/projects/refresh",{method:"POST"}); await loadGitlabProjects(); setNotice(`GitLab project inventory refreshed: ${result.projectCount} projects.`+(result.complete?"":" Inventory incomplete; unseen projects were retained.")); } catch(cause) { setError(cause instanceof Error?cause.message:"Unable to refresh GitLab projects."); } finally { setRefreshingGitlab(false); } }
+
+  async function refreshGitHubRepositories() {
     setRefreshingRepositories(true); setError(""); setNotice("");
     try {
       const result = await apiFetch<{
