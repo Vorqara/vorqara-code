@@ -18,6 +18,7 @@ drill and staging validation are complete.
 10. `0010_scan_queue_and_worker_claims.sql` — durable tenant-owned scan jobs and an atomic, leased worker claim function.
 11. `0011_one_time_github_setup_state.sql` — tenant-bound, expiring, one-time GitHub installation callback nonces.\n12. `0012_github_webhook_lifecycle.sql` — signed GitHub lifecycle webhook delivery ledger and tenant resolver.
 13. `0013_suspended_installation_scan_gate.sql` — prevents worker claims for suspended or disconnected GitHub installations.
+14. `0014_workspace_scoped_github_installation_inventory.sql` — exposes only current-workspace GitHub installation metadata through a narrow SECURITY DEFINER function for repository refresh.
 
 ## Disposable database verification
 
@@ -30,7 +31,7 @@ DATABASE_URL="postgresql://..." npm run test:migrations
 The CI workflow applies all migrations, seeds legacy rows, verifies tenant-aware
 foreign keys and forced RLS, checks the restricted application role, validates
 workspace selection/session rotation, tests GitHub repository isolation, and
-checks atomic scan job claims through the dedicated worker executor, one-time callback-state consumption, and signed webhook ledger permissions.
+checks atomic scan job claims through the dedicated worker executor, one-time callback-state consumption, signed webhook ledger permissions, and restricted workspace-scoped installation inventory access.
 
 ## Tenant isolation model
 
