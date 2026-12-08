@@ -48,6 +48,7 @@ export type GithubRepository = {
 
 export type ScanJob = {
   id: string;
+  provider?: "github" | "gitlab";
   repository: string;
   status: "queued" | "running" | "completed" | "failed" | "cancelled";
   policyStatus?: "not_evaluated" | "passed" | "failed" | "warning";
