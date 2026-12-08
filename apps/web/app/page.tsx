@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import type { FormEvent } from "react";
-import { API_BASE_URL, apiFetch, type AuthSession, type Workspace, type GithubRepository, type ScanJob, type ScanFinding, type GitlabProject } from "../lib/api";
+import { API_BASE_URL, apiFetch, type AuthSession, type Workspace, type GithubRepository, type ScanJob, type ScanFinding, type GitlabProject, type ScanPolicy } from "../lib/api";
 
 type View = "checking" | "email" | "code" | "workspaces" | "dashboard";
 type AiFindingAnalysis = {
@@ -31,6 +31,8 @@ export default function HomePage() {
   const [gitlabProjects, setGitlabProjects] = useState<GitlabProject[]>([]);
   const [refreshingGitlab, setRefreshingGitlab] = useState(false);
   const [scanJobs, setScanJobs] = useState<ScanJob[]>([]);
+  const [scanPolicy, setScanPolicy] = useState<ScanPolicy>({configured:false,enabled:false,failOnSeverity:"high",failOnScannerError:true,updatedAt:null});
+  const [savingPolicy, setSavingPolicy] = useState(false);
   const [startingScan, setStartingScan] = useState<string | null>(null);
   const [refreshingRepositories, setRefreshingRepositories] = useState(false);
   const [selectedJobId, setSelectedJobId] = useState<string | null>(null);
@@ -41,6 +43,11 @@ export default function HomePage() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+
+  const loadScanPolicy = useCallback(async () => {
+    try { setScanPolicy(await apiFetch<ScanPolicy>("/api/scans/policy")); }
+    catch { setScanPolicy({configured:false,enabled:false,failOnSeverity:"high",failOnScannerError:true,updatedAt:null}); }
+  }, []);
 
   const loadScanJobs = useCallback(async () => {
     try {
@@ -84,11 +91,12 @@ export default function HomePage() {
     if (selected) {
       await loadRepositories();
       await loadGitlabProjects();
+      await loadScanPolicy();
       setView("dashboard");
     } else {
       setView("workspaces");
     }
-  }, [loadRepositories, loadGitlabProjects]);
+  }, [loadRepositories, loadGitlabProjects, loadScanPolicy]);
 
   useEffect(() => {
     let mounted = true;
@@ -157,6 +165,7 @@ export default function HomePage() {
       setActiveWorkspace(workspace);
       await loadRepositories();
       await loadGitlabProjects();
+      await loadScanPolicy();
       setView("dashboard");
       setNotice(`${workspace.workspaceName} is now your active workspace.`);
     } catch (cause) {
@@ -236,6 +245,15 @@ export default function HomePage() {
       setError(cause instanceof Error ? cause.message : "Unable to start GitHub connection.");
       setBusy(false);
     }
+  }
+
+  async function saveScanPolicy() {
+    setSavingPolicy(true); setError(""); setNotice("");
+    try {
+      const saved = await apiFetch<ScanPolicy>("/api/scans/policy", { method:"PUT", body:JSON.stringify({enabled:scanPolicy.enabled,failOnSeverity:scanPolicy.failOnSeverity,failOnScannerError:scanPolicy.failOnScannerError}) });
+      setScanPolicy(saved); setNotice("Workspace scan policy saved. New scan results will use this policy.");
+    } catch (cause) { setError(cause instanceof Error ? cause.message : "Unable to save scan policy."); }
+    finally { setSavingPolicy(false); }
   }
 
   async function connectGitLab() { setBusy(true); setError(""); window.location.assign(`${API_BASE_URL}/api/integrations/gitlab/authorize`); }
@@ -408,6 +426,28 @@ export default function HomePage() {
                 {gitlabProjects.length === 0 ? <p className="muted" style={{ marginTop: 12 }}>No GitLab projects imported yet. Connect GitLab to import projects available to your account.</p> : <div className="workspace-list" style={{ marginTop: 12 }}>{gitlabProjects.map(project => <div key={project.id} className="workspace-card" style={{ display:"flex",alignItems:"center",gap:12,cursor:"default" }}><span className="workspace-symbol" aria-hidden="true">GL</span><span className="workspace-details" style={{minWidth:0}}><strong>{project.path_with_namespace}</strong><span>{project.visibility} · {project.default_branch ?? "No default branch"} · {project.archived ? "Archived" : project.disconnected_at ? "Disconnected" : "Active"}</span></span><a className="workspace-state" href={project.web_url} target="_blank" rel="noreferrer">Open ↗</a></div>)}</div>}
                 <p className="muted" style={{ marginTop: 10 }}>GitLab inventory is connected. Scan execution will follow after the provider-neutral checkout and worker pipeline is complete.</p>
               </div>
+              <div className="workspace-card" style={{ marginTop: 18, cursor: "default" }}>
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
+                  <strong>Scan policy gate</strong><span className="workspace-state">{scanPolicy.enabled ? "Enabled" : "Disabled"}</span>
+                </div>
+                <p className="muted" style={{ marginTop: 8 }}>The severity threshold is inclusive: High blocks High and Critical findings.</p>
+                <label style={{ display:"flex",alignItems:"center",gap:8,marginTop:12 }}>
+                  <input type="checkbox" checked={scanPolicy.enabled} disabled={activeWorkspace.role !== "owner" && activeWorkspace.role !== "admin"} onChange={event=>setScanPolicy({...scanPolicy,enabled:event.target.checked})}/>
+                  Enable policy gate
+                </label>
+                <label style={{ display:"flex",alignItems:"center",gap:8,marginTop:12 }}>
+                  <span style={{minWidth:180}}>Fail on severity</span>
+                  <select value={scanPolicy.failOnSeverity} disabled={activeWorkspace.role !== "owner" && activeWorkspace.role !== "admin"} onChange={event=>setScanPolicy({...scanPolicy,failOnSeverity:event.target.value as ScanPolicy["failOnSeverity"]})}>
+                    <option value="critical">Critical and above</option><option value="high">High and above</option><option value="medium">Medium and above</option><option value="low">Low and above</option><option value="info">All findings</option>
+                  </select>
+                </label>
+                <label style={{ display:"flex",alignItems:"center",gap:8,marginTop:12 }}>
+                  <input type="checkbox" checked={scanPolicy.failOnScannerError} disabled={activeWorkspace.role !== "owner" && activeWorkspace.role !== "admin"} onChange={event=>setScanPolicy({...scanPolicy,failOnScannerError:event.target.checked})}/>
+                  Treat scanner execution errors as gate failures
+                </label>
+                {(activeWorkspace.role === "owner" || activeWorkspace.role === "admin") && <button className="secondary-button" type="button" style={{marginTop:14}} onClick={()=>void saveScanPolicy()} disabled={savingPolicy}>{savingPolicy?"Saving policy…":"Save scan policy"}</button>}
+                <p className="muted" style={{marginTop:10}}>Each completed scan records a separate evaluation. No enabled policy is shown as Not evaluated, never as passed.</p>
+              </div>
               <div style={{ borderTop: "1px solid rgba(148,163,184,.2)", paddingTop: 18, marginTop: 18 }}>
                 <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10 }}>
                   <strong>Scan activity</strong><span className="workspace-state">{scanJobs.length} recent</span>
@@ -423,7 +463,7 @@ export default function HomePage() {
                           <span>{job.requestedRef} · {new Date(job.createdAt).toLocaleString()}</span>
                         </span>
                         <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                          <span className="workspace-state">{job.status} · {job.findingCount} findings</span>
+                          <span className="workspace-state">{job.status} · {job.findingCount} findings · policy {job.policyStatus ?? "not_evaluated"}</span>
                           {job.findingCount > 0 && <button className="secondary-button" type="button" onClick={() => void loadFindings(job.id)}>View</button>}
                         </div>
                       </div>
