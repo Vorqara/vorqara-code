@@ -80,7 +80,7 @@ export class ScannerWorkerService {
 
     const tenantId = await this.db.withTenant(input.tenantId, async (run) => {
       const jobResult = await run(
-        `SELECT id, tenant_id, requested_by, worker_id, lease_expires_at, status
+        `SELECT id, tenant_id, repository_id, requested_by, worker_id, lease_expires_at, status
          FROM app.scan_jobs WHERE tenant_id = $1 AND id = $2 FOR UPDATE`,
         [input.tenantId, input.jobId],
       );
