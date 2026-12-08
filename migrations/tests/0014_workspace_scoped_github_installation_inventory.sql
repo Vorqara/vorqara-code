@@ -20,7 +20,13 @@ BEGIN
     IF has_table_privilege('vorqara_app', 'app.github_installations', 'SELECT') THEN
         RAISE EXCEPTION 'API role must not receive direct installation table SELECT';
     END IF;
-    IF has_function_privilege('PUBLIC', 'app.list_github_installations_for_workspace()', 'EXECUTE') THEN
+    IF EXISTS (
+        SELECT 1
+        FROM pg_proc p,
+             LATERAL aclexplode(COALESCE(p.proacl, acldefault('f', p.proowner))) acl
+        WHERE p.oid = 'app.list_github_installations_for_workspace()'::regprocedure
+          AND acl.grantee = 0 AND acl.privilege_type = 'EXECUTE'
+    ) THEN
         RAISE EXCEPTION 'Workspace installation inventory function must not be executable by PUBLIC';
     END IF;
 END $$;
