@@ -18,6 +18,8 @@ psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f migrations/0011_one_time_github_setup
 psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f migrations/0012_github_webhook_lifecycle.sql
 psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f migrations/0013_suspended_installation_scan_gate.sql
 psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f migrations/0014_workspace_scoped_github_installation_inventory.sql
+psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f migrations/0015_ai_security_intelligence.sql
+psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f migrations/0016_ai_security_analysis_rate_limits.sql
 psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f migrations/tests/0002_assertions.sql
 psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f migrations/tests/0008_active_workspace_selection.sql
 psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f migrations/tests/0009_github_app_installations.sql
@@ -26,5 +28,6 @@ psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f migrations/tests/0011_one_time_github
 psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f migrations/tests/0012_github_webhook_lifecycle.sql
 psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f migrations/tests/0013_suspended_installation_scan_gate.sql
 psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f migrations/tests/0014_workspace_scoped_github_installation_inventory.sql
+psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f migrations/tests/0015_0016_ai_security_intelligence.sql
 
-echo "Database migrations, tenant isolation, auth, GitHub integration, scan queue and one-time setup state, GitHub webhook and scoped installation inventory tests passed."
+echo "Database migrations, tenant isolation, auth, GitHub integration, scan queue and one-time setup state, GitHub webhook, scoped installation inventory and AI tenant isolation tests passed."

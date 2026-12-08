@@ -1,5 +1,5 @@
 import {
-  BadGatewayException, Injectable, Logger, ServiceUnavailableException, HttpException, HttpStatus,
+  BadGatewayException, Injectable, Logger, ServiceUnavailableException, HttpException, HttpStatus, BadRequestException,
 } from "@nestjs/common";
 import { createHash } from "node:crypto";
 import { DatabaseService } from "../database/database.service";
@@ -91,7 +91,16 @@ export class AiSecurityIntelligenceService {
   constructor(private readonly database: DatabaseService) {}
 
   async analyze(context: WorkspaceAuthContext, findingId: string, request: AiFindingRequest) {
-    if (!UUID.test(findingId)) throw new ServiceUnavailableException("AI analysis is temporarily unavailable");
+    if (!UUID.test(findingId)) throw new BadRequestException("A valid finding ID is required");
+    const apiKey = process.env.AI_API_KEY;
+    const model = process.env.AI_MODEL;
+    if (!apiKey || !model) throw new ServiceUnavailableException("AI provider is not configured; scanning and triage remain available");
+    const baseUrl = (process.env.AI_API_BASE_URL || "https://api.openai.com/v1").replace(/\\/$/, "");
+    let providerUrl: URL;
+    try { providerUrl = new URL(baseUrl); } catch { throw new ServiceUnavailableException("AI provider URL is invalid"); }
+    if (providerUrl.protocol !== "https:" && !(process.env.NODE_ENV !== "production" && providerUrl.hostname === "localhost")) {
+      throw new ServiceUnavailableException("AI provider must use HTTPS");
+    }
     const sourceContext = request.sourceContext ?? "";
     if (typeof sourceContext !== "string" || sourceContext.length > MAX_CONTEXT_CHARS) {
       throw new ServiceUnavailableException("Provided context exceeds the 12,000 character limit");
@@ -160,7 +169,7 @@ export class AiSecurityIntelligenceService {
       throw new BadGatewayException("AI analysis could not be completed. Your scan findings are unchanged.");
     }
 
-    const provider = new URL(baseUrl).hostname;
+    const provider = providerUrl.hostname;
     const stored = await this.database.withMembership(context.identityId, context.workspaceId, async (run) => {
       const inserted = await run(
         "INSERT INTO app.ai_security_analyses (tenant_id, finding_id, scan_id, actor_identity_id, provider, model, context_sha256, result) " +
