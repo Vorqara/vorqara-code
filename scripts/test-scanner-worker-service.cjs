@@ -82,6 +82,12 @@ test("completion rejects path traversal, duplicate tools and incomplete tool set
     () => service.complete({ jobId, tenantId, workerId, tools: unsafe }),
     (error) => error.status === 400,
   );
+  const windowsAbsolute = structuredClone(results);
+  windowsAbsolute[0].findings[0].filePath = "C:\\secrets\\private.txt";
+  await assert.rejects(
+    () => service.complete({ jobId, tenantId, workerId, tools: windowsAbsolute }),
+    (error) => error.status === 400,
+  );
   await assert.rejects(
     () => service.complete({ jobId, tenantId, workerId, tools: [results[0], results[0], results[2]] }),
     (error) => error.status === 400,
