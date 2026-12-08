@@ -139,7 +139,7 @@ export class GitlabIntegrationService {
         [context.workspaceId, JSON.stringify({ gitlabUserId: user.id, username: user.username, instance: this.baseUrl.origin })]);
     });
     const synced = await this.refreshProjects(context);
-    return { connected: true, username: user.username, projectCount: synced.projectCount, complete: synced.complete };
+    return { connected: true as const, username: user.username, projectCount: synced.projectCount, complete: synced.complete };
   }
 
   private async exchangeCode(code: string, verifier: string): Promise<TokenPayload> {
