@@ -25,7 +25,7 @@ function cleanFinding(value: unknown): FindingInput {
   const description = typeof value.description === "string" ? value.description.slice(0, 2000) : undefined;
   const filePath = typeof value.filePath === "string" ? value.filePath.slice(0, 1000) : undefined;
   if (!externalId || !title || (filePath && (
-    filePath.startsWith("/") || /^[A-Za-z]:/.test(filePath) || filePath.includes("\\\\") ||
+    filePath.startsWith("/") || /^[A-Za-z]:/.test(filePath) || filePath.includes("\\") ||
     filePath.split("/").some((segment) => segment === "." || segment === "..")
   ))) {
     throw new BadRequestException("A scanner finding contains invalid identifiers or paths");
