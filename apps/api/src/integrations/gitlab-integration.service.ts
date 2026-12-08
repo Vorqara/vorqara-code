@@ -218,6 +218,77 @@ export class GitlabIntegrationService {
     return resolved;
   }
 
+  /**
+   * Resolve a short-lived GitLab OAuth access token for a previously claimed,
+   * tenant-scoped scan job. The plaintext token is returned only to the
+   * authenticated scanner API response and is never stored in the queue.
+   */
+  async workerAccessToken(tenantId: string, connectionId: string): Promise<string> {
+    this.configured();
+    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(tenantId) ||
+        !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(connectionId)) {
+      throw new ServiceUnavailableException("GitLab scan connection could not be resolved");
+    }
+    const resolved = await this.db.withTenant(tenantId, async (run) => {
+      const result = await run(
+        "SELECT id,instance_url,access_token_cipher,refresh_token_cipher,token_expires_at " +
+        "FROM app.gitlab_connections WHERE tenant_id=$1 AND id=$2 AND status='active' FOR UPDATE",
+        [tenantId, connectionId],
+      );
+      const connection = result.rows[0] as {
+        id: string; instance_url: string; access_token_cipher: Buffer;
+        refresh_token_cipher: Buffer; token_expires_at: Date;
+      } | undefined;
+      if (!connection || connection.instance_url !== this.baseUrl.origin) return null;
+      if (new Date(connection.token_expires_at).getTime() > Date.now() + 120_000) {
+        try { return { token: decrypt(connection.access_token_cipher, this.encryptionKey) }; }
+        catch {
+          await run("UPDATE app.gitlab_connections SET status='reauthorization_required',updated_at=now() WHERE tenant_id=$1 AND id=$2", [tenantId, connectionId]);
+          return { reauthorizationRequired: true as const };
+        }
+      }
+      let refreshToken: string;
+      try { refreshToken = decrypt(connection.refresh_token_cipher, this.encryptionKey); }
+      catch {
+        await run("UPDATE app.gitlab_connections SET status='reauthorization_required',updated_at=now() WHERE tenant_id=$1 AND id=$2", [tenantId, connectionId]);
+        return { reauthorizationRequired: true as const };
+      }
+      const form = new URLSearchParams({
+        client_id: this.clientId, client_secret: this.clientSecret,
+        grant_type: "refresh_token", refresh_token: refreshToken, redirect_uri: this.callbackUrl,
+      });
+      let response: Response;
+      try {
+        response = await fetch(new URL("/oauth/token", this.baseUrl), {
+          method: "POST", headers: { "content-type": "application/x-www-form-urlencoded", accept: "application/json" },
+          body: form, signal: AbortSignal.timeout(15_000), redirect: "error",
+        });
+      } catch {
+        throw new ServiceUnavailableException("GitLab token refresh could not reach the configured instance");
+      }
+      if (!response.ok) {
+        await run("UPDATE app.gitlab_connections SET status='reauthorization_required',updated_at=now() WHERE tenant_id=$1 AND id=$2", [tenantId, connectionId]);
+        return { reauthorizationRequired: true as const };
+      }
+      const token = await response.json() as TokenPayload;
+      if (!token.access_token || !token.refresh_token || !Number.isFinite(token.expires_in) || token.expires_in <= 0) {
+        throw new ServiceUnavailableException("GitLab returned an invalid refreshed token");
+      }
+      await run(
+        "UPDATE app.gitlab_connections SET access_token_cipher=$3,refresh_token_cipher=$4," +
+        "token_expires_at=now()+($5 * interval '1 second'),updated_at=now() WHERE tenant_id=$1 AND id=$2",
+        [tenantId, connectionId, encrypt(token.access_token, this.encryptionKey),
+          encrypt(token.refresh_token, this.encryptionKey), token.expires_in],
+      );
+      return { token: token.access_token };
+    });
+    if (!resolved) throw new ServiceUnavailableException("The GitLab connection for this scan is unavailable");
+    if ("reauthorizationRequired" in resolved) {
+      throw new ServiceUnavailableException("GitLab authorization expired; reconnect the integration");
+    }
+    return resolved.token;
+  }
+
   async refreshProjects(context: WorkspaceAuthContext) {
     this.configured();
     if (context.role !== "owner" && context.role !== "admin") throw new ForbiddenException("Workspace owner or admin access is required");
