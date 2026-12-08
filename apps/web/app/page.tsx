@@ -186,6 +186,17 @@ export default function HomePage() {
     }
   }
 
+  async function loadAiAnalysis(findingId: string) {
+    setError("");
+    try {
+      const analysis = await apiFetch<AiFindingAnalysis | null>("/api/ai/findings/" + encodeURIComponent(findingId) + "/latest");
+      if (analysis) setAiAnalyses((current) => ({ ...current, [findingId]: analysis }));
+      else setNotice("No saved AI analysis exists for this finding yet.");
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Unable to load the saved AI analysis.");
+    }
+  }
+
   async function analyzeFinding(findingId: string) {
     setAnalyzingFindingId(findingId); setError(""); setNotice("");
     try {
@@ -443,6 +454,11 @@ export default function HomePage() {
                             disabled={analyzingFindingId !== null}
                             onClick={() => void analyzeFinding(finding.id)}>
                             {analyzingFindingId === finding.id ? "Analysing…" : "Analyse with AI"}
+                          </button>
+                          <button className="secondary-button" type="button"
+                            disabled={analyzingFindingId !== null}
+                            onClick={() => void loadAiAnalysis(finding.id)}>
+                            Load saved analysis
                           </button>
                         </div>
                         {(() => {
