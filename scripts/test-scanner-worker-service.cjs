@@ -42,8 +42,9 @@ test("claim validates worker identity and returns only the leased job token", as
   db.claimScanJob = async (id, lease) => {
     assert.equal(id, workerId);
     assert.equal(lease, 900);
-    return { job_id: jobId, tenant_id: tenantId, repository_id: "repo-1",
-      github_repository_id: 123, owner_login: "example", repository_name: "app",
+    return { job_id: jobId, tenant_id: tenantId, repository_id: "repo-1", provider: "github",
+      github_repository_id: "github-repo-id", gitlab_project_id: null, gitlab_connection_id: null,
+      clone_url: "https://github.com/example/app.git", owner_login: "example", repository_name: "app",
       default_branch: "main", requested_ref: "main", attempts: 1, installation_id: 900001 };
   };
   const result = await service.claim(workerId);
