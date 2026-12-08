@@ -1,4 +1,4 @@
-import { Body, Controller, Param, Post, UseGuards, BadRequestException } from "@nestjs/common";
+import { Body, Controller, Param, Post, Get, UseGuards, BadRequestException } from "@nestjs/common";
 import { CurrentWorkspace } from "../auth/current-workspace.decorator";
 import { WorkspaceAuthContext, WorkspaceAuthGuard } from "../auth/workspace-auth.guard";
 import { AiSecurityIntelligenceService } from "./ai-security-intelligence.service";
@@ -7,6 +7,11 @@ import { AiSecurityIntelligenceService } from "./ai-security-intelligence.servic
 @UseGuards(WorkspaceAuthGuard)
 export class AiSecurityIntelligenceController {
   constructor(private readonly intelligence: AiSecurityIntelligenceService) {}
+
+  @Get(":findingId/latest")
+  latest(@CurrentWorkspace() context: WorkspaceAuthContext, @Param("findingId") findingId: string) {
+    return this.intelligence.latest(context, findingId);
+  }
 
   @Post(":findingId/analyze")
   analyze(

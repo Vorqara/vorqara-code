@@ -184,4 +184,19 @@ export class AiSecurityIntelligenceService {
     });
     return { id: stored.id, createdAt: stored.created_at, advisory: true, result };
   }
+  async latest(context: WorkspaceAuthContext, findingId: string) {
+    if (!UUID.test(findingId)) throw new BadRequestException("A valid finding ID is required");
+    return this.database.withMembership(context.identityId, context.workspaceId, async (run) => {
+      const result = await run(
+        "SELECT a.id,a.created_at,a.result FROM app.ai_security_analyses a " +
+        "JOIN app.findings f ON f.tenant_id=a.tenant_id AND f.id=a.finding_id " +
+        "WHERE a.tenant_id=$1 AND a.finding_id=$2 ORDER BY a.created_at DESC LIMIT 1",
+        [context.workspaceId, findingId],
+      );
+      const row = result.rows[0];
+      if (!row) return null;
+      return { id: String(row.id), createdAt: row.created_at, advisory: true as const, result: validateIntelligence(row.result) };
+    });
+  }
+
 }
