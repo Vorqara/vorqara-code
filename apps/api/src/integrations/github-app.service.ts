@@ -373,6 +373,130 @@ export class GithubAppService {
     });
   }
 
+  async refreshRepositories(context: WorkspaceAuthContext): Promise<{
+    installationCount: number; repositoryCount: number; complete: boolean;
+  }> {
+    this.assertConfigured();
+    if (context.role !== "owner" && context.role !== "admin") {
+      throw new ForbiddenException("Workspace owner or admin access is required");
+    }
+
+    const installations = await this.db.withMembership(context.identityId, context.workspaceId, async (run) => {
+      const result = await run("SELECT * FROM app.list_github_installations_for_workspace()");
+      return result.rows as Array<{
+        installation_id: string | number; account_login: string; account_type: string;
+        suspended_at: Date | string | null;
+      }>;
+    });
+    if (installations.length === 0) {
+      throw new BadRequestException("No GitHub App installations are connected to this workspace");
+    }
+
+    let repositoryCount = 0;
+    let allInventoriesComplete = true;
+    for (const saved of installations) {
+      const installationId = String(saved.installation_id);
+      if (saved.suspended_at) continue;
+
+      const jwt = this.createAppJwt();
+      const installation = await this.github<GithubInstallation>(
+        `https://api.github.com/app/installations/${installationId}`, jwt,
+      );
+      if (String(installation.id) !== installationId || !installation.account?.login ||
+          installation.account.login.toLowerCase() !== saved.account_login.toLowerCase() ||
+          installation.account.type !== saved.account_type) {
+        throw new ForbiddenException("GitHub installation identity no longer matches the connected workspace record");
+      }
+      const permissions = installation.permissions ?? {};
+      if (installation.suspended_at || permissions.metadata !== "read" || permissions.contents !== "read" ||
+          Object.values(permissions).some((permission) => permission !== "read")) {
+        throw new ForbiddenException("GitHub installation is suspended or no longer has the required read-only permissions");
+      }
+
+      const tokenResponse = await this.github<{ token: string; expires_at: string }>(
+        `https://api.github.com/app/installations/${installationId}/access_tokens`, jwt, "POST",
+      );
+      if (!tokenResponse.token || !tokenResponse.expires_at ||
+          new Date(tokenResponse.expires_at).getTime() <= Date.now()) {
+        throw new ServiceUnavailableException("GitHub did not issue a valid temporary installation token");
+      }
+
+      const repositories: GithubRepository[] = [];
+      let inventoryComplete = false;
+      for (let page = 1; page <= 20; page++) {
+        const result = await this.github<{ repositories: GithubRepository[]; total_count: number }>(
+          `https://api.github.com/installation/repositories?per_page=100&page=${page}`,
+          tokenResponse.token,
+        );
+        repositories.push(...(result.repositories ?? []));
+        if (repositories.length >= result.total_count || (result.repositories ?? []).length < 100) {
+          inventoryComplete = true;
+          break;
+        }
+      }
+      if (!inventoryComplete) allInventoriesComplete = false;
+
+      const seen = new Set<string>();
+      await this.db.withMembership(context.identityId, context.workspaceId, async (run) => {
+        for (const repository of repositories) {
+          if (!repository || !Number.isSafeInteger(repository.id) || repository.id <= 0 ||
+              !repository.owner?.login || !repository.name || !repository.full_name ||
+              !/^https:\/\/github\.com\/[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(repository.html_url)) continue;
+          const githubRepositoryId = String(repository.id);
+          seen.add(githubRepositoryId);
+          const remoteUrl = `https://github.com/${repository.full_name}.git`;
+          const localRepository = await run(
+            `INSERT INTO app.repositories (tenant_id, name, remote_url)
+             VALUES ($1, $2, $3)
+             ON CONFLICT (tenant_id, remote_url) DO UPDATE SET name = EXCLUDED.name
+             RETURNING id`,
+            [context.workspaceId, repository.full_name, remoteUrl],
+          );
+          const scanRepositoryId = localRepository.rows[0]?.id;
+          if (typeof scanRepositoryId !== "string") {
+            throw new InternalServerErrorException("Repository inventory could not be linked to the scan catalogue");
+          }
+          await run(
+            `INSERT INTO app.github_repositories
+              (tenant_id, installation_id, github_repository_id, scan_repository_id,
+               owner_login, name, full_name, html_url, default_branch, visibility,
+               archived, fork, pushed_at, synced_at, disconnected_at, updated_at)
+             VALUES ($1, $2::bigint, $3::bigint, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, now(), NULL, now())
+             ON CONFLICT (tenant_id, github_repository_id) DO UPDATE SET
+               installation_id = EXCLUDED.installation_id, scan_repository_id = EXCLUDED.scan_repository_id,
+               owner_login = EXCLUDED.owner_login, name = EXCLUDED.name, full_name = EXCLUDED.full_name,
+               html_url = EXCLUDED.html_url, default_branch = EXCLUDED.default_branch,
+               visibility = EXCLUDED.visibility, archived = EXCLUDED.archived, fork = EXCLUDED.fork,
+               pushed_at = EXCLUDED.pushed_at, synced_at = now(), disconnected_at = NULL, updated_at = now()`,
+            [context.workspaceId, installationId, githubRepositoryId, scanRepositoryId,
+              repository.owner.login, repository.name, repository.full_name, repository.html_url,
+              repository.default_branch || "main",
+              repository.visibility || (repository.private ? "private" : "public"),
+              repository.archived, repository.fork, repository.pushed_at],
+          );
+        }
+        if (inventoryComplete) {
+          await run(
+            `UPDATE app.github_repositories SET disconnected_at = now(), updated_at = now()
+             WHERE tenant_id = $1 AND installation_id = $2::bigint AND disconnected_at IS NULL
+               AND NOT (github_repository_id = ANY($3::bigint[]))`,
+            [context.workspaceId, installationId, Array.from(seen)],
+          );
+        }
+        await run(
+          `INSERT INTO app.audit_log (tenant_id, actor_id, action, detail)
+           VALUES ($1, $2, 'github.repositories.refreshed',
+             jsonb_build_object('installation_id', $3::text, 'repository_count', $4,
+               'inventory_complete', $5))`,
+          [context.workspaceId, context.identityId, installationId, seen.size, inventoryComplete],
+        );
+      });
+      repositoryCount += seen.size;
+    }
+
+    return { installationCount: installations.length, repositoryCount, complete: allInventoriesComplete };
+  }
+
   async listRepositories(context: WorkspaceAuthContext): Promise<Array<{
     id: string; fullName: string; htmlUrl: string; defaultBranch: string;
     visibility: string; archived: boolean; disconnectedAt: Date | null; syncedAt: Date;
