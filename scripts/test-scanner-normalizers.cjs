@@ -14,6 +14,10 @@ test("Semgrep identity is stable when a finding moves lines", () => {
     { check_id: "typescript.lang.security.audit.eval-detected", path: "src/app.ts", start: { line: 90 }, extra: { severity: "ERROR", lines: "eval(userInput)" } },
   ] });
   assert.equal(first[0].externalId, moved[0].externalId);
+  const differentOccurrence = normalizers.normalizeSemgrep({ results: [
+    { check_id: "typescript.lang.security.audit.eval-detected", path: "src/app.ts", start: { line: 11 }, extra: { severity: "ERROR", lines: "eval(otherInput)" } },
+  ] });
+  assert.notEqual(first[0].externalId, differentOccurrence[0].externalId);
   assert.notEqual(first[0].externalId, normalizers.normalizeSemgrep({ results: [
     { check_id: "typescript.lang.security.audit.eval-detected", path: "src/other.ts", start: { line: 10 }, extra: { severity: "ERROR", lines: "eval(otherInput)" } },
   ] })[0].externalId);
