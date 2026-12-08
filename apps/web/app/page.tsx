@@ -236,6 +236,22 @@ export default function HomePage() {
     }
   }
 
+  async function requestGitlabScan(project: GitlabProject) {
+    setStartingScan(project.id); setError(""); setNotice("");
+    try {
+      const job = await apiFetch<ScanJob>("/api/scans", {
+        method: "POST",
+        body: JSON.stringify({ gitlabProjectId: project.id }),
+      });
+      setNotice(`GitLab scan request queued for ${project.path_with_namespace} (${job.requestedRef}). Results will appear in scan activity when the worker completes the scan.`);
+      await loadScanJobs();
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Unable to queue this GitLab scan.");
+    } finally {
+      setStartingScan(null);
+    }
+  }
+
   async function requestRescan(job: ScanJob) {
     setStartingScan(job.id); setError(""); setNotice("");
     try {
@@ -437,8 +453,8 @@ export default function HomePage() {
                   <strong>GitLab projects</strong><span className="workspace-state">{gitlabProjects.filter(p => !p.disconnected_at).length} found</span>
                   {(activeWorkspace.role === "owner" || activeWorkspace.role === "admin") && gitlabProjects.length > 0 && <button className="secondary-button" type="button" onClick={() => void refreshGitlabProjects()} disabled={busy || refreshingGitlab}>{refreshingGitlab ? "Refreshing…" : "Refresh GitLab"}</button>}
                 </div>
-                {gitlabProjects.length === 0 ? <p className="muted" style={{ marginTop: 12 }}>No GitLab projects imported yet. Connect GitLab to import projects available to your account.</p> : <div className="workspace-list" style={{ marginTop: 12 }}>{gitlabProjects.map(project => <div key={project.id} className="workspace-card" style={{ display:"flex",alignItems:"center",gap:12,cursor:"default" }}><span className="workspace-symbol" aria-hidden="true">GL</span><span className="workspace-details" style={{minWidth:0}}><strong>{project.path_with_namespace}</strong><span>{project.visibility} · {project.default_branch ?? "No default branch"} · {project.archived ? "Archived" : project.disconnected_at ? "Disconnected" : "Active"}</span></span><a className="workspace-state" href={project.web_url} target="_blank" rel="noreferrer">Open ↗</a></div>)}</div>}
-                <p className="muted" style={{ marginTop: 10 }}>GitLab inventory is connected. Scan execution will follow after the provider-neutral checkout and worker pipeline is complete.</p>
+                {gitlabProjects.length === 0 ? <p className="muted" style={{ marginTop: 12 }}>No GitLab projects imported yet. Connect GitLab to import projects available to your account.</p> : <div className="workspace-list" style={{ marginTop: 12 }}>{gitlabProjects.map(project => <div key={project.id} className="workspace-card" style={{ display:"flex",alignItems:"center",gap:12,cursor:"default" }}><span className="workspace-symbol" aria-hidden="true">GL</span><span className="workspace-details" style={{minWidth:0}}><strong>{project.path_with_namespace}</strong><span>{project.visibility} · {project.default_branch ?? "No default branch"} · {project.archived ? "Archived" : project.disconnected_at ? "Disconnected" : "Active"}</span></span><div style={{display:"flex",gap:8,alignItems:"center"}}><button className="secondary-button" type="button" onClick={() => void requestGitlabScan(project)} disabled={busy || startingScan !== null || project.archived || Boolean(project.disconnected_at) || !project.default_branch || activeWorkspace.role === "viewer"}>{startingScan === project.id ? "Queueing…" : "Request scan"}</button><a className="workspace-state" href={project.web_url} target="_blank" rel="noreferrer">Open ↗</a></div></div>)}</div>}
+                <p className="muted" style={{ marginTop: 10 }}>GitLab projects can now be queued through the shared scan pipeline. Only active projects with a default branch can be scanned from this dashboard.</p>
               </div>
               <div className="workspace-card" style={{ marginTop: 18, cursor: "default" }}>
                 <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
@@ -467,7 +483,7 @@ export default function HomePage() {
                   <strong>Scan activity</strong><span className="workspace-state">{scanJobs.length} recent</span>
                 </div>
                 {scanJobs.length === 0 ? (
-                  <p className="muted" style={{ marginTop: 12 }}>No scan requests yet. Request a scan from a connected repository to add it to the queue.</p>
+                  <p className="muted" style={{ marginTop: 12 }}>No scan requests yet. Request a scan from a connected GitHub repository or GitLab project to add it to the queue.</p>
                 ) : (
                   <div className="workspace-list" style={{ marginTop: 12 }}>
                     {scanJobs.map((job) => (
