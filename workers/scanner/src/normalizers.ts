@@ -73,9 +73,9 @@ export function normalizeGitleaks(value: unknown): Finding[] {
     const rule = String(row.RuleID ?? "secret-detection");
     const path = safePath(row.File);
     const line = Number(row.StartLine ?? 0);
-    // Secret, Match and related raw values are intentionally never copied.
+    // Gitleaks runs with full redaction. Hash only its redacted match context; never persist Match or Secret.
     return {
-      externalId: hash(`${rule}|${path ?? ""}|${typeof row.Secret === "string" && row.Secret ? row.Secret : String(row.Fingerprint ?? line)}`),
+      externalId: hash(`${rule}|${path ?? ""}|${typeof row.Match === "string" && row.Match ? row.Match : String(row.Fingerprint ?? line)}`),
       title: `Potential exposed secret (${rule})`.slice(0, 500),
       description: "A secret-detection rule matched. The secret value is intentionally withheld.",
       severity: "high",
