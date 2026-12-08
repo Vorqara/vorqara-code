@@ -16,6 +16,18 @@ const MAX_BUFFER = 32 * 1024 * 1024;
 
 type ToolName = "semgrep" | "osv-scanner" | "gitleaks";
 type Finding = import("./normalizers.js").Finding;
+type ToolResult = { tool: ToolName; status: "completed" | "failed"; findings: Finding[] };
+type Job = { id: string; tenantId: string; owner: string; name: string; requestedRef: string; attempts: number };
+
+function required(name: string): string {
+  const value = process.env[name];
+  if (!value || value.startsWith("replace-with-")) throw new Error(`Missing required setting: ${name}`);
+  return value;
+}
+function parseJson(value: string): unknown {
+  if (!value.trim()) return {};
+  return JSON.parse(value) as unknown;
+}
 async function command(binary: string, args: string[], cwd: string, env?: NodeJS.ProcessEnv) {
   try {
     const result = await execFile(binary, args, {
