@@ -421,23 +421,27 @@ export default function HomePage() {
                             {analyzingFindingId === finding.id ? "Analysing…" : "Analyse with AI"}
                           </button>
                         </div>
-                        {aiAnalyses[finding.id] && (
-                          <div className="notice-message" style={{ marginTop: 12 }}>
-                            <strong>AI Security Intelligence · Advisory only · {aiAnalyses[finding.id].result.confidence} confidence</strong>
-                            <p>{aiAnalyses[finding.id].result.summary}</p>
-                            <p><strong>Evidence</strong></p>
-                            <ul>{aiAnalyses[finding.id].result.evidence.map((item, index) => <li key={index}>{item}</li>)}</ul>
-                            <p><strong>Attack scenario</strong><br />{aiAnalyses[finding.id].result.attack_scenario}</p>
-                            <p><strong>Business impact</strong><br />{aiAnalyses[finding.id].result.business_impact}</p>
-                            <p><strong>Recommended remediation</strong></p>
-                            <ul>{aiAnalyses[finding.id].result.remediation.map((item, index) => <li key={index}>{item}</li>)}</ul>
-                            {aiAnalyses[finding.id].result.assumptions.length > 0 && <>
-                              <p><strong>Assumptions and limitations</strong></p>
-                              <ul>{aiAnalyses[finding.id].result.assumptions.map((item, index) => <li key={index}>{item}</li>)}</ul>
-                            </>}
-                            <small>This is an AI-generated advisory. It does not change finding status or severity and has not modified your repository.</small>
-                          </div>
-                        )}
+                        {(() => {
+                          const analysis = aiAnalyses[finding.id];
+                          if (!analysis) return null;
+                          return (
+                            <div className="notice-message" style={{ marginTop: 12 }}>
+                              <strong>AI Security Intelligence · Advisory only · {analysis.result.confidence} confidence</strong>
+                              <p>{analysis.result.summary}</p>
+                              <p><strong>Evidence</strong></p>
+                              <ul>{analysis.result.evidence.map((item, index) => <li key={index}>{item}</li>)}</ul>
+                              <p><strong>Attack scenario</strong><br />{analysis.result.attack_scenario}</p>
+                              <p><strong>Business impact</strong><br />{analysis.result.business_impact}</p>
+                              <p><strong>Recommended remediation</strong></p>
+                              <ul>{analysis.result.remediation.map((item, index) => <li key={index}>{item}</li>)}</ul>
+                              {analysis.result.assumptions.length > 0 && <>
+                                <p><strong>Assumptions and limitations</strong></p>
+                                <ul>{analysis.result.assumptions.map((item, index) => <li key={index}>{item}</li>)}</ul>
+                              </>}
+                              <small>This is an AI-generated advisory. It does not change finding status or severity and has not modified your repository.</small>
+                            </div>
+                          );
+                        })()}}
                       </div>
                     ))}
                   </div>

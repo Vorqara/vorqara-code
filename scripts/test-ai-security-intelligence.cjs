@@ -106,5 +106,5 @@ test("AI analysis enforces a five-request per-minute limit before contacting pro
     identityId: "20000000-0000-4000-8000-000000000001",
     workspaceId: "10000000-0000-4000-8000-000000000001",
     workspaceName: "Test", accountType: "team", role: "member", sessionExpiresAt: new Date(),
-  }, "30000000-0000-4000-8000-000000000001", {}), (error) => error.status === 429);
+  }, "30000000-0000-4000-8000-000000000001", {}), (error) => error.getStatus?.() === 429);
 });

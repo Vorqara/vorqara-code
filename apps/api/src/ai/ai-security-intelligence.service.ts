@@ -1,5 +1,5 @@
 import {
-  BadGatewayException, Injectable, Logger, ServiceUnavailableException, TooManyRequestsException,
+  BadGatewayException, Injectable, Logger, ServiceUnavailableException, HttpException, HttpStatus,
 } from "@nestjs/common";
 import { createHash } from "node:crypto";
 import { DatabaseService } from "../database/database.service";
@@ -119,7 +119,7 @@ export class AiSecurityIntelligenceService {
         "WHERE app.ai_security_analysis_rate_limits.request_count < 5 RETURNING request_count",
         [context.workspaceId, context.identityId],
       );
-      if (!rate.rows[0]) throw new TooManyRequestsException("AI analysis limit reached. Try again next minute.");
+      if (!rate.rows[0]) throw new HttpException("AI analysis limit reached. Try again next minute.", HttpStatus.TOO_MANY_REQUESTS);
       return row;
     });
     if (!finding) throw new ServiceUnavailableException("Finding is not available in the active workspace");
