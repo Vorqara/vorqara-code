@@ -41,9 +41,12 @@ security review are also release gates.
 3. Durable scan queue and isolated worker execution.
 4. Semgrep SAST, OSV-Scanner SCA and Gitleaks secret detection.
 5. Normalized findings, scan history, triage and reporting.
-6. Evidence-grounded AI explanations and remediation recommendations.
-7. Human-approved patch proposals and validation.
-8. GitHub/GitLab expansion, team administration, policies, billing and enterprise controls.
+6. GitHub and GitLab integrations in the initial product scope, with secure provider onboarding.
+7. Evidence-grounded AI Security Intelligence and human-approved Patch Assistant.
+8. Configurable policy gates, CI/CD and PR feedback, reporting, governance, team administration and enterprise controls.
+9. DAST, IaC, container scanning, deeper IDE/ticketing integrations and self-hosted deployment as expansion capabilities.
+
+See [Product Scope and Delivery Plan](docs/PRODUCT_SCOPE.md) for the complete MVP requirements and release gates.
 
 ## Repository structure
 
