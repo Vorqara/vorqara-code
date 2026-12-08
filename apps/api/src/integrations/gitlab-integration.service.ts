@@ -135,6 +135,8 @@ export class GitlabIntegrationService {
         [context.workspaceId, context.identityId, user.id, user.username, this.baseUrl.origin,
           encrypt(token.access_token, this.encryptionKey), encrypt(token.refresh_token, this.encryptionKey), token.expires_in],
       );
+      await run("INSERT INTO app.audit_log (tenant_id,action,detail) VALUES ($1,'gitlab.connection.created',$2::jsonb)",
+        [context.workspaceId, JSON.stringify({ gitlabUserId: user.id, username: user.username, instance: this.baseUrl.origin })]);
     });
     const synced = await this.refreshProjects(context);
     return { connected: true, username: user.username, projectCount: synced.projectCount, complete: synced.complete };
@@ -147,7 +149,7 @@ export class GitlabIntegrationService {
     });
     const response = await fetch(new URL("/oauth/token", this.baseUrl), {
       method: "POST", headers: { "content-type": "application/x-www-form-urlencoded", accept: "application/json" },
-      body: form, signal: AbortSignal.timeout(15_000),
+      body: form, signal: AbortSignal.timeout(15_000), redirect: "error",
     });
     if (!response.ok) throw new ServiceUnavailableException("GitLab token exchange failed");
     const token = await response.json() as TokenPayload;
@@ -160,45 +162,64 @@ export class GitlabIntegrationService {
   private async gitlabFetch(path: string, accessToken: string): Promise<Response> {
     return fetch(new URL(path, this.baseUrl), {
       headers: { authorization: `Bearer ${accessToken}`, accept: "application/json" },
-      signal: AbortSignal.timeout(15_000),
+      signal: AbortSignal.timeout(15_000), redirect: "error",
     });
   }
 
   private async activeAccessToken(context: WorkspaceAuthContext): Promise<{ token: string; connectionId: string }> {
-    const connection = await this.db.withMembership(context.identityId, context.workspaceId, async (run) => {
-      const result = await run("SELECT id,access_token_cipher,refresh_token_cipher,token_expires_at,status FROM app.gitlab_connections WHERE tenant_id=$1 AND status='active' ORDER BY updated_at DESC LIMIT 1", [context.workspaceId]);
-      return result.rows[0] as { id: string; access_token_cipher: Buffer; refresh_token_cipher: Buffer; token_expires_at: Date; status: string } | undefined;
-    });
-    if (!connection) throw new ServiceUnavailableException("Connect GitLab before refreshing its project inventory");
-    if (new Date(connection.token_expires_at).getTime() > Date.now() + 120_000) {
-      return { token: decrypt(connection.access_token_cipher, this.encryptionKey), connectionId: connection.id };
-    }
-    let refresh: string;
-    try { refresh = decrypt(connection.refresh_token_cipher, this.encryptionKey); }
-    catch { throw new ServiceUnavailableException("GitLab token cannot be decrypted; reconnect the integration"); }
-    const form = new URLSearchParams({ client_id: this.clientId, client_secret: this.clientSecret, grant_type: "refresh_token", refresh_token: refresh, redirect_uri: this.callbackUrl });
-    const response = await fetch(new URL("/oauth/token", this.baseUrl), {
-      method: "POST", headers: { "content-type": "application/x-www-form-urlencoded", accept: "application/json" },
-      body: form, signal: AbortSignal.timeout(15_000),
-    });
-    if (!response.ok) {
-      await this.db.withMembership(context.identityId, context.workspaceId, async (run) => {
+    this.configured();
+    const resolved = await this.db.withMembership(context.identityId, context.workspaceId, async (run) => {
+      // Serialize refresh-token rotation: GitLab invalidates the previous refresh token.
+      const result = await run(
+        "SELECT id,access_token_cipher,refresh_token_cipher,token_expires_at,status FROM app.gitlab_connections " +
+        "WHERE tenant_id=$1 AND status='active' ORDER BY updated_at DESC LIMIT 1 FOR UPDATE",
+        [context.workspaceId],
+      );
+      const connection = result.rows[0] as { id: string; access_token_cipher: Buffer; refresh_token_cipher: Buffer; token_expires_at: Date } | undefined;
+      if (!connection) return null;
+      if (new Date(connection.token_expires_at).getTime() > Date.now() + 120_000) {
+        return { token: decrypt(connection.access_token_cipher, this.encryptionKey), connectionId: connection.id };
+      }
+      let refreshToken: string;
+      try { refreshToken = decrypt(connection.refresh_token_cipher, this.encryptionKey); }
+      catch {
         await run("UPDATE app.gitlab_connections SET status='reauthorization_required',updated_at=now() WHERE tenant_id=$1 AND id=$2", [context.workspaceId, connection.id]);
+        return { reauthorizationRequired: true as const };
+      }
+      const form = new URLSearchParams({
+        client_id: this.clientId, client_secret: this.clientSecret, grant_type: "refresh_token",
+        refresh_token: refreshToken, redirect_uri: this.callbackUrl,
       });
-      throw new ServiceUnavailableException("GitLab authorization expired; reconnect the integration");
-    }
-    const token = await response.json() as TokenPayload;
-    if (!token.access_token || !token.refresh_token || !Number.isFinite(token.expires_in) || token.expires_in <= 0) {
-      throw new ServiceUnavailableException("GitLab returned an invalid refreshed token");
-    }
-    await this.db.withMembership(context.identityId, context.workspaceId, async (run) => {
-      await run("UPDATE app.gitlab_connections SET access_token_cipher=$3,refresh_token_cipher=$4,token_expires_at=now()+($5 * interval '1 second'),updated_at=now() WHERE tenant_id=$1 AND id=$2",
-        [context.workspaceId, connection.id, encrypt(token.access_token,this.encryptionKey), encrypt(token.refresh_token,this.encryptionKey), token.expires_in]);
+      let response: Response;
+      try {
+        response = await fetch(new URL("/oauth/token", this.baseUrl), {
+          method: "POST", headers: { "content-type": "application/x-www-form-urlencoded", accept: "application/json" },
+          body: form, signal: AbortSignal.timeout(15_000), redirect: "error",
+        });
+      } catch {
+        throw new ServiceUnavailableException("GitLab token refresh could not reach the configured instance");
+      }
+      if (!response.ok) {
+        await run("UPDATE app.gitlab_connections SET status='reauthorization_required',updated_at=now() WHERE tenant_id=$1 AND id=$2", [context.workspaceId, connection.id]);
+        return { reauthorizationRequired: true as const };
+      }
+      const token = await response.json() as TokenPayload;
+      if (!token.access_token || !token.refresh_token || !Number.isFinite(token.expires_in) || token.expires_in <= 0) {
+        throw new ServiceUnavailableException("GitLab returned an invalid refreshed token");
+      }
+      await run(
+        "UPDATE app.gitlab_connections SET access_token_cipher=$3,refresh_token_cipher=$4,token_expires_at=now()+($5 * interval '1 second'),updated_at=now() WHERE tenant_id=$1 AND id=$2",
+        [context.workspaceId, connection.id, encrypt(token.access_token,this.encryptionKey), encrypt(token.refresh_token,this.encryptionKey), token.expires_in],
+      );
+      return { token: token.access_token, connectionId: connection.id };
     });
-    return { token: token.access_token, connectionId: connection.id };
+    if (!resolved) throw new ServiceUnavailableException("Connect GitLab before refreshing its project inventory");
+    if ("reauthorizationRequired" in resolved) throw new ServiceUnavailableException("GitLab authorization expired; reconnect the integration");
+    return resolved;
   }
 
   async refreshProjects(context: WorkspaceAuthContext) {
+    this.configured();
     if (context.role !== "owner" && context.role !== "admin") throw new ForbiddenException("Workspace owner or admin access is required");
     const auth = await this.activeAccessToken(context);
     let complete = false;
@@ -226,12 +247,14 @@ export class GitlabIntegrationService {
       const nextPage = response.headers.get("x-next-page");
       if (!nextPage) { complete = true; break; }
     }
-    if (complete) {
-      await this.db.withMembership(context.identityId, context.workspaceId, async (run) => {
+    await this.db.withMembership(context.identityId, context.workspaceId, async (run) => {
+      if (complete) {
         await run("UPDATE app.gitlab_projects SET disconnected_at=now(),updated_at=now() WHERE tenant_id=$1 AND connection_id=$2 AND disconnected_at IS NULL AND NOT (gitlab_project_id = ANY($3::bigint[]))",
           [context.workspaceId, auth.connectionId, seen]);
-      });
-    }
+      }
+      await run("INSERT INTO app.audit_log (tenant_id,action,detail) VALUES ($1,'gitlab.projects.refreshed',$2::jsonb)",
+        [context.workspaceId, JSON.stringify({ connectionId: auth.connectionId, importedCount: imported, complete })]);
+    });
     return { connectionCount: 1, projectCount: imported, complete };
   }
 
