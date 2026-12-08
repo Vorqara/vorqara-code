@@ -23,6 +23,15 @@ type GithubRepository = {
   pushed_at: string | null;
 };
 
+function isSafeGithubRepository(repository: GithubRepository): boolean {
+  if (!repository || !Number.isSafeInteger(repository.id) || repository.id <= 0 ||
+      !repository.owner?.login || !repository.name || !repository.full_name) return false;
+  const fullName = `${repository.owner.login}/${repository.name}`;
+  return repository.full_name === fullName &&
+    /^[A-Za-z0-9_.-]+\\/[A-Za-z0-9_.-]+$/.test(fullName) &&
+    repository.html_url === `https://github.com/${fullName}`;
+}
+
 @Injectable()
 export class GithubAppService {
   private readonly appId: string;
@@ -383,9 +392,7 @@ export class GithubAppService {
 
       const seen = new Set<string>();
       for (const repository of repositories) {
-        if (!repository || !Number.isSafeInteger(repository.id) || repository.id <= 0 ||
-            !repository.owner?.login || !repository.name || !repository.full_name ||
-            !/^https:\/\/github\.com\/[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(repository.html_url)) continue;
+        if (!isSafeGithubRepository(repository)) continue;
         const repositoryId = String(repository.id);
         seen.add(repositoryId);
         const remoteUrl = `https://github.com/${repository.full_name}.git`;
@@ -597,9 +604,7 @@ export class GithubAppService {
       const seen = new Set<string>();
       await this.db.withMembership(context.identityId, context.workspaceId, async (run) => {
         for (const repository of repositories) {
-          if (!repository || !Number.isSafeInteger(repository.id) || repository.id <= 0 ||
-              !repository.owner?.login || !repository.name || !repository.full_name ||
-              !/^https:\/\/github\.com\/[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(repository.html_url)) continue;
+          if (!isSafeGithubRepository(repository)) continue;
           const githubRepositoryId = String(repository.id);
           seen.add(githubRepositoryId);
           const remoteUrl = `https://github.com/${repository.full_name}.git`;
