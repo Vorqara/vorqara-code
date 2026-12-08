@@ -4,6 +4,7 @@ import { mkdtemp, readFile, readdir, rm, stat, unlink, writeFile } from "node:fs
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createHash, randomUUID } from "node:crypto";
+import { semgrepFindingIdentity, osvFindingIdentity } from "./finding-identity";
 
 const execFile = promisify(execFileCallback);
 const API_BASE = required("SCANNER_API_BASE_URL").replace(/\/$/, "");
@@ -60,7 +61,7 @@ function normalizeSemgrep(value: unknown): Finding[] {
     const path = safePath(item.path);
     const line = Number(start.line ?? 0);
     return {
-      externalId: hash(`${check}| ${path ?? ""}|${line}`),
+      externalId: semgrepFindingIdentity({ ruleId: check, filePath: path ?? "", matchedLines: extra.lines, line }),
       title: check.slice(0, 500),
       description: "Static analysis rule matched; inspect the affected source location for details.",
       severity: severity(extra.severity),
@@ -82,7 +83,7 @@ function normalizeOsv(value: unknown): Finding[] {
         const details = typeof vuln.summary === "string" ? vuln.summary : typeof vuln.details === "string" ? vuln.details : "Known dependency vulnerability.";
         const db = (vuln.database_specific && typeof vuln.database_specific === "object" ? vuln.database_specific : {}) as Record<string, unknown>;
         findings.push({
-          externalId: hash(`${id}|${packageInfo.name ?? ""}|${source.path ?? ""}`),
+          externalId: osvFindingIdentity({ vulnerabilityId: id, packageName: String(packageInfo.name ?? ""), manifestPath: String(source.path ?? "") }),
           title: `${id}: ${String(packageInfo.name ?? "Dependency")}`.slice(0, 500),
           description: details.slice(0, 500),
           severity: severity(db.severity ?? (Array.isArray(vuln.severity) ? (vuln.severity[0] as Record<string, unknown> | undefined)?.score : "info")),
