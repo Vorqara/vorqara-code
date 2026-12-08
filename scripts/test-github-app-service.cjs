@@ -224,3 +224,92 @@ test("GitHub installation is rejected when OAuth actor cannot access the supplie
     global.fetch = originalFetch;
   }
 });
+
+
+test("GitHub repository refresh imports additions and disconnects removals only after complete pagination", async () => {
+  const statements = [];
+  const db = {
+    withMembership: async (_identityId, _workspaceId, fn) => fn(async (sql, params) => {
+      statements.push({ sql, params });
+      if (sql.includes("list_github_installations_for_workspace")) {
+        return { rows: [{
+          installation_id: "987654321", account_login: "test-org",
+          account_type: "Organization", suspended_at: null,
+        }], rowCount: 1 };
+      }
+      if (sql.includes("INSERT INTO app.repositories")) {
+        return { rows: [{ id: "123e4567-e89b-42d3-a456-426614174099" }], rowCount: 1 };
+      }
+      return { rows: [], rowCount: 1 };
+    }),
+  };
+  const service = new GithubAppService(db);
+  const originalFetch = global.fetch;
+  global.fetch = async (url) => {
+    const target = String(url);
+    let payload;
+    if (target === "https://api.github.com/app/installations/987654321") {
+      payload = {
+        id: 987654321,
+        account: { login: "test-org", type: "Organization" },
+        permissions: { metadata: "read", contents: "read" },
+        suspended_at: null,
+      };
+    } else if (target === "https://api.github.com/app/installations/987654321/access_tokens") {
+      payload = { token: "ghs_synthetic_installation_token", expires_at: new Date(Date.now() + 3600000).toISOString() };
+    } else if (target.startsWith("https://api.github.com/installation/repositories?")) {
+      payload = {
+        total_count: 1,
+        repositories: [{
+          id: 123456789, name: "service", full_name: "test-org/service",
+          html_url: "https://github.com/test-org/service", private: true,
+          visibility: "private", default_branch: "main", archived: false,
+          fork: false, owner: { login: "test-org" }, pushed_at: null,
+        }],
+      };
+    } else {
+      throw new Error("Unexpected mocked GitHub request: " + target);
+    }
+    return { ok: true, status: 200, json: async () => payload };
+  };
+  try {
+    const result = await service.refreshRepositories(context);
+    assert.deepEqual(result, { installationCount: 1, repositoryCount: 1, complete: true });
+    assert.equal(statements.some((entry) => entry.sql.includes("INSERT INTO app.github_repositories")), true);
+    assert.equal(statements.some((entry) => entry.sql.includes("NOT (github_repository_id = ANY")), true);
+    assert.equal(statements.some((entry) => entry.sql.includes("github.repositories.refreshed")), true);
+  } finally {
+    global.fetch = originalFetch;
+  }
+});
+
+test("GitHub repository refresh skips suspended installations and reports incomplete inventory", async () => {
+  let fetchCalled = false;
+  const db = {
+    withMembership: async (_identityId, _workspaceId, fn) => fn(async (sql) => ({
+      rows: sql.includes("list_github_installations_for_workspace") ? [{
+        installation_id: "987654321", account_login: "test-org",
+        account_type: "Organization", suspended_at: new Date(),
+      }] : [],
+      rowCount: 1,
+    })),
+  };
+  const service = new GithubAppService(db);
+  const originalFetch = global.fetch;
+  global.fetch = async () => { fetchCalled = true; throw new Error("should not call GitHub for suspended install"); };
+  try {
+    const result = await service.refreshRepositories(context);
+    assert.deepEqual(result, { installationCount: 1, repositoryCount: 0, complete: false });
+    assert.equal(fetchCalled, false);
+  } finally {
+    global.fetch = originalFetch;
+  }
+});
+
+test("GitHub repository refresh is restricted to workspace owners and admins", async () => {
+  const service = createService();
+  await assert.rejects(
+    () => service.refreshRepositories({ ...context, role: "member" }),
+    (error) => error.status === 403,
+  );
+});
