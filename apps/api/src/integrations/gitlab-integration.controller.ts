@@ -20,10 +20,10 @@ export class GitlabIntegrationController {
   constructor(private readonly gitlab: GitlabIntegrationService) {}
 
   @Get("authorize")
-  async authorize(@CurrentWorkspace() context: WorkspaceAuthContext, @Res() response: Response) {
+  async authorize(@CurrentWorkspace() context: WorkspaceAuthContext, @Res({ passthrough: true }) response: Response) {
     const auth=await this.gitlab.getAuthorization(context);
     response.cookie(COOKIE,auth.codeVerifier,{httpOnly:true,secure:process.env.NODE_ENV==="production",sameSite:"lax",path:"/api/integrations/gitlab/callback",maxAge:10*60*1000});
-    response.redirect(303,auth.url);
+    return { url: auth.url };
   }
 
   @Get("callback")

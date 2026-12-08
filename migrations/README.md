@@ -16,7 +16,8 @@ drill and staging validation are complete.
 8. `0008_active_workspace_selection.sql` — session-bound workspace selection.
 9. `0009_github_app_installations.sql` — tenant-isolated GitHub App installation and repository inventory.
 10. `0010_scan_queue_and_worker_claims.sql` — durable tenant-owned scan jobs and an atomic, leased worker claim function.
-11. `0011_one_time_github_setup_state.sql` — tenant-bound, expiring, one-time GitHub installation callback nonces.\n12. `0012_github_webhook_lifecycle.sql` — signed GitHub lifecycle webhook delivery ledger and tenant resolver.
+11. `0011_one_time_github_setup_state.sql` — tenant-bound, expiring, one-time GitHub installation callback nonces.
+12. `0012_github_webhook_lifecycle.sql` — signed GitHub lifecycle webhook delivery ledger and tenant resolver.
 13. `0013_suspended_installation_scan_gate.sql` — prevents worker claims for suspended or disconnected GitHub installations.
 14. `0014_workspace_scoped_github_installation_inventory.sql` — exposes only current-workspace GitHub installation metadata through a narrow SECURITY DEFINER function for repository refresh.
 15. `0015_ai_security_intelligence.sql` — tenant-owned, RLS-protected, auditable AI finding analyses.

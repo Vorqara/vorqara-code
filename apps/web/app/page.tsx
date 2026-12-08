@@ -83,11 +83,12 @@ export default function HomePage() {
     setActiveWorkspace(selected);
     if (selected) {
       await loadRepositories();
+      await loadGitlabProjects();
       setView("dashboard");
     } else {
       setView("workspaces");
     }
-  }, [loadRepositories]);
+  }, [loadRepositories, loadGitlabProjects]);
 
   useEffect(() => {
     let mounted = true;
@@ -108,7 +109,13 @@ export default function HomePage() {
       window.history.replaceState({}, "", window.location.pathname);
       void loadRepositories();
     }
-  }, [loadRepositories]);
+    if (params.get("gitlab") === "connected") {
+      const count = Number(params.get("projects") ?? "0");
+      setNotice(`GitLab connected successfully. ${count} projects were imported into this workspace.` + (params.get("complete") === "false" ? " Inventory is incomplete; unseen projects were retained." : ""));
+      window.history.replaceState({}, "", window.location.pathname);
+      void loadGitlabProjects();
+    }
+  }, [loadRepositories, loadGitlabProjects]);
 
   useEffect(() => {
     if (view !== "dashboard") return;
@@ -246,7 +253,7 @@ export default function HomePage() {
     try {
       await apiFetch<void>("/api/auth/logout", { method: "POST" });
       setIdentityId(""); setWorkspaces([]); setActiveWorkspace(null);
-      setRepositories([]); setCode(""); setChallengeId("");
+      setRepositories([]); setGitlabProjects([]); setCode(""); setChallengeId("");
       setView("email"); setNotice("You have been signed out.");
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Unable to sign out.");
