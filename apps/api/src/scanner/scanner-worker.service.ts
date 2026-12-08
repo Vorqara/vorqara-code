@@ -1,6 +1,7 @@
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from "@nestjs/common";
 import { DatabaseService } from "../database/database.service";
 import { GithubAppService } from "../integrations/github-app.service";
+import { GitlabIntegrationService } from "../integrations/gitlab-integration.service";
 
 const TOOLS = ["semgrep", "osv-scanner", "gitleaks"] as const;
 type ToolName = typeof TOOLS[number];
@@ -35,7 +36,7 @@ function cleanFinding(value: unknown): FindingInput {
 
 @Injectable()
 export class ScannerWorkerService {
-  constructor(private readonly db: DatabaseService, private readonly github: GithubAppService) {}
+  constructor(private readonly db: DatabaseService, private readonly github: GithubAppService, private readonly gitlab: GitlabIntegrationService) {}
 
   async claim(workerId: string) {
     if (!/^[A-Za-z0-9._:-]{8,128}$/.test(workerId)) {
@@ -43,16 +44,25 @@ export class ScannerWorkerService {
     }
     const job = await this.db.claimScanJob(workerId, 900);
     if (!job) return { job: null };
-    const installationToken = await this.github.createInstallationAccessToken(String(job.installation_id));
+    const provider = String(job.provider);
+    let repositoryToken: string;
+    if (provider === "github") {
+      repositoryToken = await this.github.createInstallationAccessToken(String(job.installation_id));
+    } else if (provider === "gitlab") {
+      repositoryToken = await this.gitlab.workerAccessToken(String(job.tenant_id), String(job.gitlab_connection_id));
+    } else {
+      throw new BadRequestException("Claimed scan job has an unsupported provider");
+    }
     return {
       job: {
         id: String(job.job_id), tenantId: String(job.tenant_id),
-        repositoryId: String(job.repository_id), githubRepositoryId: String(job.github_repository_id),
+        repositoryId: String(job.repository_id), provider,
+        cloneUrl: String(job.clone_url),
         owner: String(job.owner_login), name: String(job.repository_name),
-        defaultBranch: String(job.default_branch), requestedRef: String(job.requested_ref),
-        attempts: Number(job.attempts),
+        defaultBranch: job.default_branch ? String(job.default_branch) : null,
+        requestedRef: String(job.requested_ref), attempts: Number(job.attempts),
       },
-      installationToken,
+      repositoryToken,
     };
   }
 
