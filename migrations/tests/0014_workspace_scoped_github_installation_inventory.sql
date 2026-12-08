@@ -43,4 +43,38 @@ BEGIN
     END IF;
 END $$;
 
+
+-- Exercise the SECURITY DEFINER function as the API role, not as its owner.
+-- The resolver must explicitly scope results to the caller's active tenant.
+SET ROLE vorqara_app;
+SELECT set_config('app.current_identity_id','20000000-0000-4000-8000-000000000001',true);
+SELECT set_config('app.current_tenant_id','10000000-0000-4000-8000-000000000001',true);
+
+INSERT INTO app.github_installations
+    (tenant_id, installation_id, account_login, account_type, connected_by)
+VALUES
+    ('10000000-0000-4000-8000-000000000001', 900000014, 'workspace-scope-test',
+     'Organization', '20000000-0000-4000-8000-000000000001');
+
+DO $
+DECLARE
+    visible_count INTEGER;
+BEGIN
+    SELECT count(*) INTO visible_count
+    FROM app.list_github_installations_for_workspace();
+
+    IF visible_count <> 1 THEN
+        RAISE EXCEPTION 'Workspace resolver did not return exactly the caller workspace installation';
+    END IF;
+
+    PERFORM set_config('app.current_tenant_id','10000000-0000-4000-8000-000000000099',true);
+    SELECT count(*) INTO visible_count
+    FROM app.list_github_installations_for_workspace();
+
+    IF visible_count <> 0 THEN
+        RAISE EXCEPTION 'Workspace resolver exposed installations after tenant context changed';
+    END IF;
+END $;
+RESET ROLE;
+
 ROLLBACK;
