@@ -1,4 +1,4 @@
-import { BadRequestException, ForbiddenException, Injectable, NotFoundException, HttpException, HttpStatus } from "@nestjs/common";
+import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException, HttpException, HttpStatus } from "@nestjs/common";
 import { DatabaseService } from "../database/database.service";
 import { WorkspaceAuthContext } from "../auth/workspace-auth.guard";
 
@@ -58,6 +58,26 @@ export class ScanQueueService {
       );
       return { id: String(job.id), status: String(job.status), requestedRef: String(job.requested_ref), createdAt: job.created_at };
     });
+  }
+
+  /** Queue a fresh scan using the exact repository and ref from a prior terminal scan. */
+  async rescan(context: WorkspaceAuthContext, jobId: string) {
+    if (!UUID.test(jobId)) throw new BadRequestException("A valid scan job ID is required");
+    const previous = await this.db.withMembership(context.identityId, context.workspaceId, async (run) => {
+      const result = await run(
+        `SELECT github_repository_id, requested_ref, status
+         FROM app.scan_jobs WHERE tenant_id = $1 AND id = $2 LIMIT 1`,
+        [context.workspaceId, jobId],
+      );
+      const row = result.rows[0];
+      if (!row) throw new NotFoundException("Scan job not found in this workspace");
+      if (![ "completed", "failed", "cancelled" ].includes(String(row.status))) {
+        throw new ConflictException("A scan can only be repeated after the previous job reaches a terminal state");
+      }
+      return { githubRepositoryId: String(row.github_repository_id), requestedRef: String(row.requested_ref) };
+    });
+    // Reuse normal admission, quota, active-repository and ref validation.
+    return this.create(context, previous);
   }
 
   async list(context: WorkspaceAuthContext) {
