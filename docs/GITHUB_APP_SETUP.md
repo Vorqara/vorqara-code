@@ -79,8 +79,7 @@ origin only.
 The current code provides the initial installation and repository inventory
 vertical slice. The following remain required before public beta:
 
-- Add and test signed GitHub webhooks for installation changes, repository
-  additions/removals, suspension, and uninstall.
+- Complete live staging acceptance of signed webhook verification, delivery replay protection, installation suspension/deletion, repository removal and queued/running job cancellation.
 - Complete independent security review and live staging acceptance of the PKCE OAuth actor-to-installation binding, replay handling, installation-to-workspace association, and account switching.
 - Add an explicit repository disconnect/reconnect workflow.
 - Add rate limits, pagination/large-installation UX, and integration health
