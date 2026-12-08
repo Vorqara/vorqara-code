@@ -21,6 +21,7 @@ drill and staging validation are complete.
 14. `0014_workspace_scoped_github_installation_inventory.sql` — exposes only current-workspace GitHub installation metadata through a narrow SECURITY DEFINER function for repository refresh.
 15. `0015_ai_security_intelligence.sql` — tenant-owned, RLS-protected, auditable AI finding analyses.
 16. `0016_ai_security_analysis_rate_limits.sql` — atomic per-identity, per-workspace AI request limits.
+17. `0017_gitlab_oauth_and_project_inventory.sql` — tenant-scoped GitLab OAuth state, encrypted-token connection records and project inventory.
 
 ## Disposable database verification
 

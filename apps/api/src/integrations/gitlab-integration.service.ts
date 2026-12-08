@@ -14,24 +14,24 @@ type GitLabProject = {
 type TokenPayload = { access_token: string; refresh_token: string; expires_in: number; token_type: string };
 type StatePayload = { identityId: string; workspaceId: string; nonce: string; expiresAt: number };
 
-function encrypt(value: string, key: Buffer): Buffer {
+export function encrypt(value: string, key: Buffer): Buffer {
   const nonce = randomBytes(12);
   const cipher = createCipheriv("aes-256-gcm", key, nonce);
   const encrypted = Buffer.concat([cipher.update(value, "utf8"), cipher.final()]);
   return Buffer.concat([nonce, cipher.getAuthTag(), encrypted]);
 }
-function decrypt(value: Buffer, key: Buffer): string {
+export function decrypt(value: Buffer, key: Buffer): string {
   if (value.length < 29) throw new Error("Encrypted GitLab token is invalid");
   const decipher = createDecipheriv("aes-256-gcm", key, value.subarray(0, 12));
   decipher.setAuthTag(value.subarray(12, 28));
   return Buffer.concat([decipher.update(value.subarray(28)), decipher.final()]).toString("utf8");
 }
-function safeProject(project: GitLabProject): boolean {
+export function safeProject(project: GitLabProject, origin = "https://gitlab.com"): boolean {
   return Number.isSafeInteger(project?.id) && project.id > 0 &&
     typeof project.name === "string" && project.name.length > 0 && project.name.length <= 255 &&
     typeof project.path_with_namespace === "string" && /^[A-Za-z0-9_.\/-]{1,500}$/.test(project.path_with_namespace) &&
-    project.web_url === `https://gitlab.com/${project.path_with_namespace}` &&
-    project.http_url_to_repo === `https://gitlab.com/${project.path_with_namespace}.git` &&
+    project.web_url === `${origin}/${project.path_with_namespace}` &&
+    project.http_url_to_repo === `${origin}/${project.path_with_namespace}.git` &&
     ["private","internal","public"].includes(project.visibility) && typeof project.archived === "boolean";
 }
 
@@ -208,7 +208,7 @@ export class GitlabIntegrationService {
       if (!Array.isArray(projects) || projects.length > 100) throw new ServiceUnavailableException("GitLab returned an invalid project inventory page");
       for (const raw of projects) {
         const project = raw as GitLabProject;
-        if (!safeProject(project)) throw new ServiceUnavailableException("GitLab returned project metadata that failed validation");
+        if (!safeProject(project, this.baseUrl.origin)) throw new ServiceUnavailableException("GitLab returned project metadata that failed validation");
         seen.push(String(project.id));
         await this.db.withMembership(context.identityId, context.workspaceId, async (run) => {
           await run(
