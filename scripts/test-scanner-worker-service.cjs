@@ -10,7 +10,7 @@ const workerId = "scanner-test-0001";
 function fixture(overrides = {}) {
   const statements = [];
   const row = {
-    id: jobId, tenant_id: tenantId,
+    id: jobId, tenant_id: tenantId, repository_id: "50000000-0000-4000-8000-000000000001",
     requested_by: "20000000-0000-4000-8000-000000000001",
     worker_id: workerId,
     lease_expires_at: new Date(Date.now() + 60_000),
@@ -139,15 +139,15 @@ test("only successful scanner results reconcile absent prior open findings", asy
     fixtureData.statements.push({ sql, params });
     if (sql.includes("FROM app.scan_jobs") && sql.includes("FOR UPDATE")) return { rows: [fixtureData.row] };
     if (sql.includes("INSERT INTO app.scans")) return { rows: [{ id: "40000000-0000-4000-8000-000000000001" }] };
-    if (sql.includes("UPDATE app.findings AS prior")) return { rows: [{ id: "prior-finding" }] };
+    if (sql.includes("UPDATE app.canonical_findings AS cf")) return { rows: [{ id: "prior-finding" }] };
     return { rows: [] };
   });
   const partialResults = structuredClone(results);
   partialResults[1].status = "failed";
   await fixtureData.service.complete({ jobId, tenantId, workerId, tools: partialResults });
-  const reconciliations = fixtureData.statements.filter((entry) => entry.sql.includes("UPDATE app.findings AS prior"));
+  const reconciliations = fixtureData.statements.filter((entry) => entry.sql.includes("UPDATE app.canonical_findings AS cf"));
   assert.equal(reconciliations.length, 2, "failed scanner must not resolve historical findings");
-  assert.ok(reconciliations.every((entry) => entry.params[0] === tenantId && entry.params[1] === jobId));
+  assert.ok(reconciliations.every((entry) => entry.params[0] === tenantId && entry.params[1] === fixtureData.row.repository_id && entry.params[3] === jobId));
   const audit = fixtureData.statements.filter((entry) => entry.sql.includes("finding.auto_resolved_after_scan"));
   assert.equal(audit.length, 2, "automatic state transitions must be auditable");
 });
@@ -162,5 +162,40 @@ test("failed scanner results never trigger automatic finding resolution", async 
   });
   const failedResults = structuredClone(results).map((item) => ({ ...item, status: "failed" }));
   await fixtureData.service.complete({ jobId, tenantId, workerId, tools: failedResults });
-  assert.equal(fixtureData.statements.some((entry) => entry.sql.includes("UPDATE app.findings AS prior")), false);
+  assert.equal(fixtureData.statements.some((entry) => entry.sql.includes("UPDATE app.canonical_findings AS cf")), false);
+});
+
+test("completion persists stable canonical identities and links each scan observation", async () => {
+  const { service, statements } = fixture();
+  await service.complete({ jobId, tenantId, workerId, tools: results });
+  const canonical = statements.find((entry) => entry.sql.includes("INSERT INTO app.canonical_findings"));
+  assert.ok(canonical, "canonical finding must be upserted before observation insert");
+  assert.match(canonical.sql, /ON CONFLICT \(tenant_id, repository_id, tool, fingerprint\)/);
+  assert.match(canonical.sql, /canonical_finding_id/);
+  assert.ok(statements.some((entry) => entry.sql.includes("pg_advisory_xact_lock")));
+});
+
+test("completion audits findings reopened by a later scan", async () => {
+  const fixtureData = fixture();
+  fixtureData.db.withTenant = async (_tenant, callback) => callback(async (sql, params) => {
+    fixtureData.statements.push({ sql, params });
+    if (sql.includes("FROM app.scan_jobs") && sql.includes("FOR UPDATE")) return { rows: [fixtureData.row] };
+    if (sql.includes("INSERT INTO app.scans")) return { rows: [{ id: "40000000-0000-4000-8000-000000000001" }] };
+    if (sql.includes("SELECT id, external_key FROM app.canonical_findings")) return { rows: [{ id: "canonical-1", external_key: "sg-1" }] };
+    return { rows: [] };
+  });
+  await fixtureData.service.complete({ jobId, tenantId, workerId, tools: results });
+  const reopened = fixtureData.statements.find((entry) => entry.sql.includes("finding.reopened_after_rescan"));
+  assert.ok(reopened, "reopening a resolved finding must be audited");
+  assert.deepEqual(JSON.parse(reopened.params[4]), ["canonical-1"]);
+});
+
+test("completion rejects duplicate finding identifiers within one scanner result", async () => {
+  const duplicateResults = structuredClone(results);
+  duplicateResults[0].findings.push({ ...duplicateResults[0].findings[0] });
+  const { service } = fixture();
+  await assert.rejects(
+    () => service.complete({ jobId, tenantId, workerId, tools: duplicateResults }),
+    (error) => error.status === 400,
+  );
 });
