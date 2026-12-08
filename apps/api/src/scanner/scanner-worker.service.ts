@@ -105,6 +105,19 @@ export class ScannerWorkerService {
         );
         const scanId = scan.rows[0]?.id;
         if (!scanId) throw new Error("Scanner result record was not created");
+        // Serialize lifecycle reconciliation for this repository/tool pair.
+        await run("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))", [
+          `${input.tenantId}:${String(job.repository_id)}:${item.tool}`,
+        ]);
+        const reopenedCandidates = item.findings.length
+          ? await run(
+              `SELECT id, external_key FROM app.canonical_findings
+               WHERE tenant_id=$1 AND repository_id=$2 AND tool=$3
+                 AND state='resolved' AND external_key=ANY($4::text[])
+               FOR UPDATE`,
+              [input.tenantId, String(job.repository_id), item.tool, item.findings.map((finding) => finding.externalId)],
+            )
+          : { rows: [] };
         if (item.findings.length) {
           await run(
             `WITH incoming AS (
@@ -149,6 +162,15 @@ export class ScannerWorkerService {
               file_path: finding.filePath ?? null,
             }))), String(job.repository_id)],
           );
+          if (reopenedCandidates.rows.length > 0) {
+            await run(
+              `INSERT INTO app.audit_log (tenant_id, actor_id, action, detail)
+               VALUES ($1, $2, 'finding.reopened_after_rescan',
+                 jsonb_build_object('scan_job_id', $3::text, 'tool', $4, 'canonical_finding_ids', $5::jsonb))`,
+              [input.tenantId, job.requested_by, input.jobId, item.tool,
+                JSON.stringify(reopenedCandidates.rows.map((row) => String(row.id)))],
+            );
+          }
         }
         // Only a successful, complete tool run may resolve missing canonical findings.
         // Manual triage and false-positive decisions are preserved.
