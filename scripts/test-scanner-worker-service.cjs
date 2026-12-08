@@ -27,7 +27,8 @@ function fixture(overrides = {}) {
     }),
   };
   const github = { createInstallationAccessToken: async () => "ephemeral-installation-token" };
-  return { service: new ScannerWorkerService(db, github), db, github, statements, row };
+  const gitlab = { workerAccessToken: async () => "ephemeral-gitlab-token" };
+  return { service: new ScannerWorkerService(db, github, gitlab), db, github, gitlab, statements, row };
 }
 
 const results = [
@@ -47,8 +48,31 @@ test("claim validates worker identity and returns only the leased job token", as
   };
   const result = await service.claim(workerId);
   assert.equal(result.job.id, jobId);
-  assert.equal(result.installationToken, "ephemeral-installation-token");
+  assert.equal(result.repositoryToken, "ephemeral-installation-token");\n  assert.equal(result.job.provider, "github");\n  assert.equal(result.job.cloneUrl, "https://github.com/example/app.git");
   await assert.rejects(() => service.claim("bad"), (error) => error.status === 400);
+});
+
+test("GitLab claims resolve the tenant-scoped OAuth token just in time", async () => {
+  const { service, db, gitlab } = fixture();
+  let requested = null;
+  gitlab.workerAccessToken = async (tenant, connection) => {
+    requested = { tenant, connection };
+    return "ephemeral-gitlab-token";
+  };
+  db.claimScanJob = async () => ({
+    job_id: jobId, tenant_id: tenantId, repository_id: "repo-2", provider: "gitlab",
+    github_repository_id: null, gitlab_project_id: "gitlab-project-id",
+    gitlab_connection_id: "gitlab-connection-id",
+    clone_url: "https://gitlab.com/group/subgroup/app.git",
+    owner_login: "group", repository_name: "app", default_branch: "main",
+    requested_ref: "main", attempts: 1, installation_id: null,
+  });
+  const result = await service.claim(workerId);
+  assert.deepEqual(requested, { tenant: tenantId, connection: "gitlab-connection-id" });
+  assert.equal(result.job.provider, "gitlab");
+  assert.equal(result.job.cloneUrl, "https://gitlab.com/group/subgroup/app.git");
+  assert.equal(result.repositoryToken, "ephemeral-gitlab-token");
+  assert.equal("installationToken" in result, false);
 });
 
 test("completion stores normalized results and marks the leased job completed", async () => {
