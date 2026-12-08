@@ -131,7 +131,7 @@ export class ScannerWorkerService {
                  (tenant_id, repository_id, tool, fingerprint, external_key,
                   title, description, severity, file_path, first_seen_at, last_seen_at)
                SELECT $1, $5, $3,
-                 encode(digest($3 || E'\\x1f' || i.external_id, 'sha256'), 'hex'),
+                 encode(digest($3 || chr(31) || i.external_id, 'sha256'), 'hex'),
                  i.external_id, i.title, i.description, i.severity, i.file_path, now(), now()
                FROM incoming i
                ON CONFLICT (tenant_id, repository_id, tool, fingerprint)
