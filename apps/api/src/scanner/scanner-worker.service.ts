@@ -102,52 +102,72 @@ export class ScannerWorkerService {
         if (!scanId) throw new Error("Scanner result record was not created");
         if (item.findings.length) {
           await run(
-            `INSERT INTO app.findings
-              (tenant_id, scan_id, tool, external_id, title, description, severity, file_path)
-             SELECT $1, $2, $3, finding.external_id, finding.title,
-                    finding.description, finding.severity, finding.file_path
-             FROM jsonb_to_recordset($4::jsonb) AS finding(
-               external_id text, title text, description text, severity text, file_path text
+            `WITH incoming AS (
+               SELECT finding.external_id, finding.title, finding.description,
+                      finding.severity, finding.file_path
+               FROM jsonb_to_recordset($4::jsonb) AS finding(
+                 external_id text, title text, description text, severity text, file_path text
+               )
+             ), upserted AS (
+               INSERT INTO app.canonical_findings
+                 (tenant_id, repository_id, tool, fingerprint, external_key,
+                  title, description, severity, file_path, first_seen_at, last_seen_at)
+               SELECT $1, $5, $3,
+                 encode(digest($3 || E'\\x1f' || i.external_id, 'sha256'), 'hex'),
+                 i.external_id, i.title, i.description, i.severity, i.file_path, now(), now()
+               FROM incoming i
+               ON CONFLICT (tenant_id, repository_id, tool, fingerprint)
+               DO UPDATE SET
+                 title = EXCLUDED.title,
+                 description = EXCLUDED.description,
+                 severity = EXCLUDED.severity,
+                 file_path = EXCLUDED.file_path,
+                 last_seen_at = now(),
+                 state = CASE WHEN app.canonical_findings.state = 'resolved'
+                              THEN 'open' ELSE app.canonical_findings.state END,
+                 resolved_at = CASE WHEN app.canonical_findings.state = 'resolved'
+                                    THEN NULL ELSE app.canonical_findings.resolved_at END,
+                 updated_at = now()
+               RETURNING id, external_key
              )
-             ON CONFLICT (scan_id, external_id) DO UPDATE SET
-               title = EXCLUDED.title, description = EXCLUDED.description,
-               severity = EXCLUDED.severity, file_path = EXCLUDED.file_path`,
+             INSERT INTO app.findings
+               (tenant_id, scan_id, canonical_finding_id, tool, external_id,
+                title, description, severity, file_path)
+             SELECT $1, $2, u.id, $3, i.external_id,
+                    i.title, i.description, i.severity, i.file_path
+             FROM incoming i
+             JOIN upserted u ON u.external_key = i.external_id
+             ON CONFLICT (scan_id, external_id) DO NOTHING`,
             [input.tenantId, scanId, item.tool, JSON.stringify(item.findings.map((finding) => ({
               external_id: finding.externalId, title: finding.title,
               description: finding.description ?? null, severity: finding.severity,
               file_path: finding.filePath ?? null,
-            })))],
+            }))), String(job.repository_id)],
           );
         }
-        // A successful scanner result is a complete observation for this tool.
-        // Resolve only older OPEN observations absent from this complete result;
-        // failed scanners and manually triaged findings are never auto-resolved.
+        // Only a successful, complete tool run may resolve missing canonical findings.
+        // Manual triage and false-positive decisions are preserved.
         if (item.status === "completed") {
           const reconciled = await run(
-            `UPDATE app.findings AS prior
-             SET state = 'resolved', resolved_at = now()
-             FROM app.scans AS prior_scan, app.scan_jobs AS current_job
-             WHERE prior.tenant_id = $1
-               AND prior_scan.tenant_id = prior.tenant_id
-               AND prior_scan.id = prior.scan_id
-               AND prior_scan.tool = $3
-               AND prior_scan.repository_id = current_job.repository_id
-               AND current_job.tenant_id = $1 AND current_job.id = $2
-               AND prior_scan.scan_job_id IS DISTINCT FROM $2
-               AND prior.state = 'open'
+            `UPDATE app.canonical_findings AS cf
+             SET state = 'resolved', resolved_at = now(), updated_at = now()
+             WHERE cf.tenant_id = $1
+               AND cf.repository_id = $2
+               AND cf.tool = $3
+               AND cf.state = 'open'
                AND NOT EXISTS (
                  SELECT 1
-                 FROM app.findings AS current_f
-                 JOIN app.scans AS current_s
+                 FROM app.findings current_f
+                 JOIN app.scans current_s
                    ON current_s.tenant_id = current_f.tenant_id
                   AND current_s.id = current_f.scan_id
                  WHERE current_f.tenant_id = $1
-                   AND current_s.scan_job_id = $2
+                   AND current_s.scan_job_id = $4
                    AND current_s.tool = $3
-                   AND current_f.external_id = prior.external_id
+                   AND current_f.canonical_finding_id = cf.id
                )
-             RETURNING prior.id`,
-            [input.tenantId, input.jobId, item.tool],
+             RETURNING cf.id`,
+            [input.tenantId, String(job.repository_id), item.tool, input.jobId],
           );
           if (reconciled.rows.length > 0) {
             await run(
