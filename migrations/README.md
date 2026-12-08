@@ -23,7 +23,9 @@ drill and staging validation are complete.
 15. `0015_ai_security_intelligence.sql` — tenant-owned, RLS-protected, auditable AI finding analyses.
 16. `0016_ai_security_analysis_rate_limits.sql` — atomic per-identity, per-workspace AI request limits.
 17. `0017_gitlab_oauth_and_project_inventory.sql` — tenant-scoped GitLab OAuth state, encrypted-token connection records and project inventory.
-18. `0018_scan_policy_gates.sql` — workspace policy configuration, RLS-protected scan gate evaluations and per-job gate status.\n19. `0019_canonical_findings.sql` — stable tenant/repository/tool finding identities and links from per-scan observations.
+18. `0018_scan_policy_gates.sql` — workspace policy configuration, RLS-protected scan gate evaluations and per-job gate status.
+19. `0019_canonical_findings.sql` — stable tenant/repository/tool finding identities and links from per-scan observations.
+20. `0020_provider_neutral_scan_queue.sql` — shared GitHub/GitLab job admission and leased worker claims; GitLab credentials remain encrypted and are resolved by the API.
 
 ## Disposable database verification
 
@@ -36,7 +38,7 @@ DATABASE_URL="postgresql://..." npm run test:migrations
 The CI workflow applies all migrations, seeds legacy rows, verifies tenant-aware
 foreign keys and forced RLS, checks the restricted application role, validates
 workspace selection/session rotation, tests GitHub repository isolation, and
-checks atomic scan job claims through the dedicated worker executor, one-time callback-state consumption, signed webhook ledger permissions, and restricted workspace-scoped installation inventory access.
+checks atomic provider-neutral scan job claims through the dedicated worker executor, including GitLab project and connection scope, one-time callback-state consumption, signed webhook ledger permissions, and restricted workspace-scoped installation inventory access.
 
 ## Tenant isolation model
 
