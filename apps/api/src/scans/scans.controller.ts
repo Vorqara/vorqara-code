@@ -24,6 +24,11 @@ export class ScansController {
     });
   }
 
+  @Post(":jobId/rescan")
+  rescan(@CurrentWorkspace() context: WorkspaceAuthContext, @Param("jobId") jobId: string) {
+    return this.scans.rescan(context, jobId);
+  }
+
   @Get("policy")
   getPolicy(@CurrentWorkspace() context: WorkspaceAuthContext) {
     return this.scans.getPolicy(context);
