@@ -236,6 +236,20 @@ export default function HomePage() {
     }
   }
 
+  async function requestRescan(job: ScanJob) {
+    setStartingScan(job.id); setError(""); setNotice("");
+    try {
+      const next = await apiFetch<ScanJob>(`/api/scans/${job.id}/rescan`, { method: "POST", body: JSON.stringify({}) });
+      setNotice(`A new scan was queued for ${job.repository} on ${job.requestedRef}.`);
+      await loadScanJobs();
+      return next;
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Unable to queue a rescan.");
+    } finally {
+      setStartingScan(null);
+    }
+  }
+
   async function connectGitHub() {
     setBusy(true); setError("");
     try {
@@ -465,6 +479,7 @@ export default function HomePage() {
                         <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
                           <span className="workspace-state">{job.status} · {job.findingCount} findings · policy {job.policyStatus ?? "not_evaluated"}</span>
                           {job.findingCount > 0 && <button className="secondary-button" type="button" onClick={() => void loadFindings(job.id)}>View</button>}
+                          {["completed", "failed", "cancelled"].includes(job.status) && <button className="secondary-button" type="button" disabled={startingScan !== null} onClick={() => void requestRescan(job)}>{startingScan === job.id ? "Queueing…" : "Rescan"}</button>}
                         </div>
                       </div>
                     ))}
