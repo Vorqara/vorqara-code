@@ -23,7 +23,7 @@ drill and staging validation are complete.
 15. `0015_ai_security_intelligence.sql` — tenant-owned, RLS-protected, auditable AI finding analyses.
 16. `0016_ai_security_analysis_rate_limits.sql` — atomic per-identity, per-workspace AI request limits.
 17. `0017_gitlab_oauth_and_project_inventory.sql` — tenant-scoped GitLab OAuth state, encrypted-token connection records and project inventory.
-18. `0018_scan_policy_gates.sql` — workspace policy configuration, RLS-protected scan gate evaluations and per-job gate status.
+18. `0018_scan_policy_gates.sql` — workspace policy configuration, RLS-protected scan gate evaluations and per-job gate status.\n19. `0019_canonical_findings.sql` — stable tenant/repository/tool finding identities and links from per-scan observations.
 
 ## Disposable database verification
 
