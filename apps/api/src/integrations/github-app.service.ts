@@ -396,7 +396,10 @@ export class GithubAppService {
     let allInventoriesComplete = true;
     for (const saved of installations) {
       const installationId = String(saved.installation_id);
-      if (saved.suspended_at) continue;
+      if (saved.suspended_at) {
+        allInventoriesComplete = false;
+        continue;
+      }
 
       const jwt = this.createAppJwt();
       const installation = await this.github<GithubInstallation>(
