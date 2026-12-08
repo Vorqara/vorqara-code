@@ -1,8 +1,8 @@
 # Scanner worker operations
 
 The scanner worker is an outbound-only service. It polls the API using a dedicated
-bearer token, receives one leased job at a time, checks out the selected GitHub
-ref with a short-lived installation token, runs pinned security tools, and posts
+bearer token, receives one leased job at a time, checks out the selected GitHub or GitLab ref with a one-job, short-lived
+repository credential, runs pinned security tools, and posts
 normalized findings to the API.
 
 ## Build
@@ -21,7 +21,8 @@ Pinned toolchain:
 The worker image runs as the unprivileged `node` user. It does not mount the
 Docker socket, receive database credentials, run package manager scripts from
 the scanned repository, or execute repository-provided build/test commands.
-Each checkout is temporary and removed after the job. Symlinks are removed before\nscanning, and the worker rejects repositories exceeding 50,000 regular files or\n512 MiB of checked-out file content. Deployment-level disk and memory limits are\nstill required because checkout itself occurs before this post-clone size check.
+Each checkout is temporary and removed after the job. Symlinks are removed before scanning, and the worker rejects repositories exceeding
+50,000 regular files or 512 MiB of checked-out file content. Deployment-level disk and memory limits are\nstill required because checkout itself occurs before this post-clone size check.
 
 ## Runtime settings
 
@@ -30,12 +31,14 @@ Each checkout is temporary and removed after the job. Symlinks are removed befor
   with the API and this worker.
 - `SCANNER_WORKER_ID`: optional stable identifier (generated when omitted).
 - `SCANNER_POLL_INTERVAL_MS`: optional idle polling delay (2–30 seconds).
+- `SCANNER_GITLAB_BASE_URL`: GitLab HTTPS origin used to validate clone URLs; defaults to `https://gitlab.com` and must match the API's `GITLAB_BASE_URL` for self-managed instances.
 
 The API's internal scanner routes are not browser routes. Protect them with the
-worker bearer token and network-level access controls where available. Never
-place the installation token in a URL, log line, database row or persistent
-volume. It is returned only when a job is claimed and exists in worker memory
-for the checkout.
+worker bearer token and network-level access controls where available. Never place a GitHub installation token or GitLab OAuth access token in a URL,
+log line, database row, process argument or persistent volume. The API resolves
+GitLab tokens by the claimed tenant and connection, serializes refresh-token
+rotation, and returns only the access token for that one leased job. The worker
+keeps it in memory/environment for Git's askpass helper during checkout.
 
 ## Required isolation at deployment
 
@@ -45,8 +48,8 @@ The container image is not, by itself, a complete sandbox. Run it with:
   temporary directory;
 - CPU, memory, process-count, disk and wall-clock limits;
 - no host mounts, Docker socket, cloud metadata access or database network path;
-- outbound network access restricted to the API, GitHub and the scanner
-  services/rule registries required by the selected tools;
+- outbound network access restricted to the API, the configured GitHub/GitLab
+  origins and the scanner services/rule registries required by the selected tools;
 - a dedicated service identity and rotated worker API credential.
 
 Do not run untrusted repository code. A future build/test-analysis feature must
