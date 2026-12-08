@@ -125,7 +125,7 @@ export class GithubAppService {
     if (context.role !== "owner" && context.role !== "admin") {
       throw new ForbiddenException("Workspace owner or admin access is required");
     }
-    if (!/^\\d{1,18}$/.test(input.installationId) || BigInt(input.installationId) <= 0n ||
+    if (!/^\d{1,18}$/.test(input.installationId) || BigInt(input.installationId) <= 0n ||
         (input.setupAction !== "install" && input.setupAction !== "update")) {
       throw new BadRequestException("GitHub installation details are invalid");
     }
@@ -192,7 +192,7 @@ export class GithubAppService {
       oauth = JSON.parse(Buffer.from(parts[0], "base64url").toString("utf8"));
     } catch { throw new BadRequestException("GitHub authorization state is invalid"); }
     if (oauth.identityId !== context.identityId || oauth.workspaceId !== context.workspaceId ||
-        typeof oauth.installationId !== "string" || !/^\\d{1,18}$/.test(oauth.installationId) ||
+        typeof oauth.installationId !== "string" || !/^\d{1,18}$/.test(oauth.installationId) ||
         (oauth.setupAction !== "install" && oauth.setupAction !== "update") ||
         typeof oauth.setupState !== "string" || typeof oauth.expiresAt !== "number" ||
         oauth.expiresAt <= Date.now()) {
