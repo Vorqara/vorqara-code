@@ -4,7 +4,7 @@ import { mkdtemp, readFile, readdir, rm, stat, unlink, writeFile } from "node:fs
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createHash, randomUUID } from "node:crypto";
-import { semgrepFindingIdentity, osvFindingIdentity } from "./finding-identity";
+import { semgrepFindingIdentity, osvFindingIdentity } from "./finding-identity.js";
 
 const execFile = promisify(execFileCallback);
 const API_BASE = required("SCANNER_API_BASE_URL").replace(/\/$/, "");
