@@ -101,10 +101,20 @@ test("AI analysis enforces a five-request per-minute limit before contacting pro
       return { rows: [] };
     }, "member"),
   };
-  const service = new AiSecurityIntelligenceService(db);
-  await assert.rejects(() => service.analyze({
-    identityId: "20000000-0000-4000-8000-000000000001",
-    workspaceId: "10000000-0000-4000-8000-000000000001",
-    workspaceName: "Test", accountType: "team", role: "member", sessionExpiresAt: new Date(),
-  }, "30000000-0000-4000-8000-000000000001", {}), (error) => error.getStatus?.() === 429);
+  const previousEnv = { key: process.env.AI_API_KEY, model: process.env.AI_MODEL, base: process.env.AI_API_BASE_URL };
+  process.env.AI_API_KEY = "unit-test-provider-secret";
+  process.env.AI_MODEL = "test-model";
+  process.env.AI_API_BASE_URL = "https://ai.example/v1";
+  try {
+    const service = new AiSecurityIntelligenceService(db);
+    await assert.rejects(() => service.analyze({
+      identityId: "20000000-0000-4000-8000-000000000001",
+      workspaceId: "10000000-0000-4000-8000-000000000001",
+      workspaceName: "Test", accountType: "team", role: "member", sessionExpiresAt: new Date(),
+    }, "30000000-0000-4000-8000-000000000001", {}), (error) => error.getStatus?.() === 429);
+  } finally {
+    if (previousEnv.key === undefined) delete process.env.AI_API_KEY; else process.env.AI_API_KEY = previousEnv.key;
+    if (previousEnv.model === undefined) delete process.env.AI_MODEL; else process.env.AI_MODEL = previousEnv.model;
+    if (previousEnv.base === undefined) delete process.env.AI_API_BASE_URL; else process.env.AI_API_BASE_URL = previousEnv.base;
+  }
 });
