@@ -51,7 +51,7 @@ function safePath(value: unknown): string | undefined {
 function hash(value: string): string {
   return createHash("sha256").update(value).digest("hex");
 }
-function normalizeSemgrep(value: unknown): Finding[] {
+export function normalizeSemgrep(value: unknown): Finding[] {
   if (!value || typeof value !== "object" || !Array.isArray((value as { results?: unknown }).results)) return [];
   return (value as { results: Record<string, unknown>[] }).results.slice(0, 250).map((item) => {
     const extra = (item.extra && typeof item.extra === "object" ? item.extra : {}) as Record<string, unknown>;
@@ -60,7 +60,7 @@ function normalizeSemgrep(value: unknown): Finding[] {
     const path = safePath(item.path);
     const line = Number(start.line ?? 0);
     return {
-      externalId: hash(`${check}| ${path ?? ""}|${line}`),
+      externalId: hash(`${check}|${path ?? ""}`),
       title: check.slice(0, 500),
       description: "Static analysis rule matched; inspect the affected source location for details.",
       severity: severity(extra.severity),
@@ -68,7 +68,7 @@ function normalizeSemgrep(value: unknown): Finding[] {
     };
   });
 }
-function normalizeOsv(value: unknown): Finding[] {
+export function normalizeOsv(value: unknown): Finding[] {
   if (!value || typeof value !== "object" || !Array.isArray((value as { results?: unknown }).results)) return [];
   const findings: Finding[] = [];
   for (const result of (value as { results: Record<string, unknown>[] }).results) {
@@ -94,7 +94,7 @@ function normalizeOsv(value: unknown): Finding[] {
   }
   return findings;
 }
-function normalizeGitleaks(value: unknown): Finding[] {
+export function normalizeGitleaks(value: unknown): Finding[] {
   if (!Array.isArray(value)) return [];
   return value.slice(0, 250).map((item) => {
     const row = item as Record<string, unknown>;
@@ -103,7 +103,7 @@ function normalizeGitleaks(value: unknown): Finding[] {
     const line = Number(row.StartLine ?? 0);
     // Secret, Match and related raw values are intentionally never copied.
     return {
-      externalId: String(row.Fingerprint ?? hash(`${rule}|${path ?? ""}|${line}`)),
+      externalId: hash(`${rule}|${path ?? ""}|${typeof row.Secret === "string" && row.Secret ? row.Secret : String(row.Fingerprint ?? line)}`),
       title: `Potential exposed secret (${rule})`.slice(0, 500),
       description: "A secret-detection rule matched. The secret value is intentionally withheld.",
       severity: "high",
