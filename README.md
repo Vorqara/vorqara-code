@@ -15,6 +15,8 @@ scanning vertical slice:
 - Email OTP authentication, rotating opaque HttpOnly sessions and session-bound workspaces.
 - PostgreSQL RLS, tenant-consistent foreign keys and membership-validated transaction boundaries.
 - GitHub App onboarding, tenant-scoped repository inventory and read-only permission enforcement.
+- GitLab OAuth PKCE onboarding, encrypted token storage/refresh rotation and tenant-scoped project inventory.
+- Provider-neutral scan admission and worker checkout for GitHub and GitLab projects.
 - One-time, expiring GitHub setup callback state.
 - Signed GitHub installation lifecycle webhooks with raw-body HMAC verification, delivery replay protection and disconnect handling.
 - Durable tenant-owned scan queue, atomic worker claims, expiring leases and queue admission limits.
@@ -27,12 +29,14 @@ scanning vertical slice:
 - CI checks for typechecking, production builds, authentication/webhook tests, PostgreSQL migrations, tenant isolation, scanner image construction and controlled scanner fixtures.
 
 **Beta readiness:** the product is not yet ready for external customer repositories.
-The scanner fixture suite must pass in CI, and the worker/API pipeline must be
-validated in a real isolated staging environment. GitHub webhook sender details
-are recorded for lifecycle audit, but a cryptographic link between the GitHub
-installer identity and a Vorqara identity still requires account-linking review.
-Resource limits, lease/retry behavior, monitoring, backup/restore and independent
-security review are also release gates.
+The current feature branch includes GitLab scan admission/checkout and canonical
+finding identity/lifecycle code, but these paths still require real staging
+acceptance. The latest branch head must pass CI after the final consolidation
+changes. GitLab webhook lifecycle, runtime CPU/memory/disk/process/egress limits,
+lease/retry recovery, monitoring, backup/restore and independent security review
+remain release gates. GitHub App OAuth actor-to-installation binding also requires
+live staging verification. Do not treat a successful frontend deployment as
+proof that the API, database or scanner worker is production-ready.
 
 ## Product roadmap
 
