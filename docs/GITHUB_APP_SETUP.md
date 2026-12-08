@@ -12,7 +12,9 @@ Suggested identity:
 - Name: Vorqara Code
 - Homepage URL: `https://vorqara.com`
 - Setup URL: `https://<API_HOST>/api/integrations/github/callback`
-- Webhook: leave disabled until the signed webhook endpoint is implemented.
+- Callback URL: `https://<API_HOST>/api/integrations/github/oauth/callback`
+- Under **Identifying and authorizing users**, leave **Request user authorization (OAuth) during installation** disabled. Vorqara starts a separate OAuth web flow after the installation redirect so it can bind the authenticated Vorqara session to the verified GitHub actor.
+- Webhook: `https://<API_HOST>/api/integrations/github/webhook` (configure the secret and events described below).
 - Where can this GitHub App be installed? Any account (for a SaaS integration).
 
 Repository permissions:
@@ -34,6 +36,9 @@ Next.js `NEXT_PUBLIC_*` variables or commit them to Git.
 
 - `GITHUB_APP_ID`: numeric App ID from the GitHub App settings.
 - `GITHUB_APP_SLUG`: URL slug from the GitHub App URL.
+- `GITHUB_APP_CLIENT_ID`: GitHub App OAuth client ID (not the numeric App ID).
+- `GITHUB_APP_CLIENT_SECRET`: GitHub App OAuth client secret.
+- `GITHUB_APP_OAUTH_CALLBACK_URL`: exact HTTPS callback URL registered in the GitHub App settings, ending in `/api/integrations/github/oauth/callback`.
 - `GITHUB_APP_PRIVATE_KEY_BASE64`: base64-encoded contents of the App's PEM
   private key.
 - `GITHUB_APP_STATE_SECRET`: base64-encoded random secret of at least 32 bytes.
@@ -63,14 +68,11 @@ origin only.
 1. A signed-in workspace owner or admin requests an installation URL.
 2. The user selects the GitHub account and repositories in GitHub's installation
    interface.
-3. GitHub redirects to the configured Setup URL with its installation details.
-4. The API verifies the signed, expiring state against the authenticated identity
-   and active workspace, validates the installation through the GitHub App API,
-   and mints a short-lived installation access token.
-5. The API imports repository metadata into the active workspace using the
-   membership-validated database transaction.
-6. The temporary installation token is discarded. It is not stored in the
-   database.
+3. GitHub redirects to the Setup URL with the installation ID, action and signed state. The API treats the installation ID as untrusted input and does not connect it yet.
+4. The API starts a separate GitHub OAuth authorization flow with a fresh signed state and PKCE S256 challenge. The PKCE verifier is held only in a short-lived HttpOnly cookie.
+5. The OAuth callback exchanges the one-time code using the server-side client secret and PKCE verifier, calls GitHub `/user` to identify the actor, then calls `/user/installations` with that user access token. The installation is accepted only if GitHub confirms the authenticated actor has access to the exact installation ID.
+6. Only after that actor-to-installation check does the API consume the original one-time setup nonce, validate the installation through the GitHub App API, mint a short-lived installation token and import repository metadata in a membership-validated transaction.
+7. User and installation tokens are never stored or exposed to the browser. The OAuth user token is used only for the ownership/access check; the installation token is used for repository inventory and then discarded.
 
 ## 5. Before enabling beta customers
 
@@ -79,8 +81,7 @@ vertical slice. The following remain required before public beta:
 
 - Add and test signed GitHub webhooks for installation changes, repository
   additions/removals, suspension, and uninstall.
-- Complete independent security review of callback ownership binding, replay
-  handling, installation-to-workspace association, and account switching.
+- Complete independent security review and live staging acceptance of the PKCE OAuth actor-to-installation binding, replay handling, installation-to-workspace association, and account switching.
 - Add an explicit repository disconnect/reconnect workflow.
 - Add rate limits, pagination/large-installation UX, and integration health
   monitoring.
@@ -103,8 +104,11 @@ protection/audit, and marks installations or repositories disconnected when
 GitHub reports suspension, deletion or repository removal. Repeated delivery
 IDs are idempotent.
 
-Repository additions are not silently imported by a webhook; an owner/admin
-must refresh the repository inventory through the authenticated integration
-flow. Webhook sender information is retained for audit, but it is not yet a
-cryptographic link between a GitHub user and a Vorqara identity. Complete that
-account-linking/installation-actor review before external beta.
+Repository additions are not silently imported by a webhook; a workspace
+owner/admin can refresh the repository inventory through the authenticated
+`POST /api/integrations/github/repositories/refresh` endpoint. The refresh uses
+a workspace-scoped SECURITY DEFINER resolver rather than granting direct
+cross-tenant installation-table SELECT access. Signed webhook sender information
+remains audit metadata; installation ownership is independently verified during
+the OAuth callback using the authenticated GitHub user's accessible-installations
+API. Complete live staging tests and independent review before external beta.
