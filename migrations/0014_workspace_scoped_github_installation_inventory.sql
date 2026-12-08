@@ -1,6 +1,19 @@
 -- 0014: expose only workspace-scoped GitHub installation metadata for inventory refresh.
 BEGIN;
 
+DO $role$
+BEGIN
+    IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'vorqara_github_resolver') THEN
+        CREATE ROLE vorqara_github_resolver NOLOGIN BYPASSRLS;
+    ELSE
+        ALTER ROLE vorqara_github_resolver NOLOGIN BYPASSRLS;
+    END IF;
+END
+$role$;
+
+GRANT USAGE, CREATE ON SCHEMA app TO vorqara_github_resolver;
+GRANT SELECT ON app.github_installations TO vorqara_github_resolver;
+
 CREATE OR REPLACE FUNCTION app.list_github_installations_for_workspace()
 RETURNS TABLE (
     installation_id BIGINT,
@@ -21,5 +34,7 @@ $$;
 
 REVOKE ALL ON FUNCTION app.list_github_installations_for_workspace() FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION app.list_github_installations_for_workspace() TO vorqara_app;
+ALTER FUNCTION app.list_github_installations_for_workspace() OWNER TO vorqara_github_resolver;
+REVOKE CREATE ON SCHEMA app FROM vorqara_github_resolver;
 
 COMMIT;
