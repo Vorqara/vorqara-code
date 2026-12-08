@@ -112,3 +112,23 @@ test("internal scanner routes require the configured bearer credential", async (
   );
   assert.deepEqual(result, { job: null });
 });
+
+test("completion evaluates enabled workspace policy and fails the gate for threshold findings", async () => {
+  const fixtureData = fixture();
+  fixtureData.db.withTenant = async (_tenant, callback) => callback(async (sql, params) => {
+    fixtureData.statements.push({ sql, params });
+    if (sql.includes("FROM app.scan_jobs") && sql.includes("FOR UPDATE")) return { rows: [fixtureData.row] };
+    if (sql.includes("INSERT INTO app.scans")) return { rows: [{ id: "40000000-0000-4000-8000-000000000001" }] };
+    if (sql.includes("FROM app.scan_policies")) return { rows: [{ id: "policy-1", fail_on_severity: "high", fail_on_scanner_error: true }] };
+    if (sql.includes("blocking_count")) return { rows: [{ blocking_count: 1 }] };
+    return { rows: [] };
+  });
+  await fixtureData.service.complete({ jobId, tenantId, workerId, tools: results });
+  const evaluation = fixtureData.statements.find((entry) => entry.sql.includes("INSERT INTO app.scan_policy_evaluations"));
+  assert.ok(evaluation);
+  assert.equal(evaluation.params[3], "failed");
+  assert.equal(evaluation.params[4], 1);
+  const update = fixtureData.statements.find((entry) => entry.sql.includes("UPDATE app.scan_jobs"));
+  assert.ok(update);
+  assert.equal(update.params[4], "failed");
+});
