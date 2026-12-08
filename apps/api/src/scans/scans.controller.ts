@@ -14,12 +14,17 @@ export class ScansController {
       throw new BadRequestException("A scan request body is required");
     }
     const value = body as Record<string, unknown>;
-    if (typeof value.githubRepositoryId !== "string" ||
-        (value.requestedRef !== undefined && typeof value.requestedRef !== "string")) {
-      throw new BadRequestException("Repository ID and optional requested ref are required");
+    const githubRepositoryId = value.githubRepositoryId;
+    const gitlabProjectId = value.gitlabProjectId;
+    if ((githubRepositoryId !== undefined && typeof githubRepositoryId !== "string") ||
+        (gitlabProjectId !== undefined && typeof gitlabProjectId !== "string") ||
+        (value.requestedRef !== undefined && typeof value.requestedRef !== "string") ||
+        (typeof githubRepositoryId === "string") === (typeof gitlabProjectId === "string")) {
+      throw new BadRequestException("Provide exactly one repository ID and an optional requested ref");
     }
     return this.scans.create(context, {
-      githubRepositoryId: value.githubRepositoryId,
+      githubRepositoryId: githubRepositoryId as string | undefined,
+      gitlabProjectId: gitlabProjectId as string | undefined,
       requestedRef: value.requestedRef as string | undefined,
     });
   }
