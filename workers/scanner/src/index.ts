@@ -62,7 +62,7 @@ async function runTool(tool: ToolName, directory: string, report: string, proces
       return { tool, status: "completed", findings: normalizeSemgrep(parsed) };
     }
     if (tool === "osv-scanner") {
-      const result = await command("osv-scanner", ["scan", "source", "-r", "--no-ignore", "--config=/opt/vorqara/osv-scanner.toml", "--format", "json", directory], directory, buildScannerProcessEnv(process.env));
+      const result = await command("osv-scanner", ["scan", "source", "-r", "--no-ignore", "--config=/opt/vorqara/osv-scanner.toml", "--format", "json", directory], directory, processEnv);
       if (result.code !== 0 && result.code !== 1) throw new Error("OSV-Scanner execution failed or no supported package manifests were found");
       if (!result.stdout.trim()) throw new Error("OSV-Scanner returned no JSON output");
       const parsed = parseJson(result.stdout);
