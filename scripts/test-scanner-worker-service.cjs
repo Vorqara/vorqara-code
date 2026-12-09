@@ -97,7 +97,7 @@ test("failure reports accept only safe error codes and delegate the active lease
   const { service, db } = fixture();
   let args;
   db.failScanJob = async (...values) => { args = values; return true; };
-  assert.deepEqual(await service.fail({ jobId, tenantId, workerId, errorCode: "checkout_failed" }), { failed: true });
+  assert.deepEqual(await service.fail({ jobId, tenantId, workerId, errorCode: "checkout_failed" }), { reported: true });
   assert.deepEqual(args, [jobId, tenantId, workerId, "checkout_failed"]);
   await assert.rejects(
     () => service.fail({ jobId, tenantId, workerId, errorCode: "raw-secret-in-error" }),
@@ -154,7 +154,7 @@ test("completion rejects path traversal, duplicate tools and incomplete tool set
 
 test("internal scanner routes require the configured bearer credential", async () => {
   process.env.SCANNER_API_TOKEN = "test-scanner-api-token-that-is-long-enough";
-  const scanner = { claim: async () => ({ job: null }), complete: async () => ({ accepted: true }), heartbeat: async () => ({ renewed: true }), fail: async () => ({ failed: true }) };
+  const scanner = { claim: async () => ({ job: null }), complete: async () => ({ accepted: true }), heartbeat: async () => ({ renewed: true }), fail: async () => ({ reported: true }) };
   const controller = new ScannerInternalController(scanner);
   assert.throws(
     () => controller.claim({ headers: { authorization: "Bearer wrong" } }, { workerId }),
@@ -166,7 +166,7 @@ test("internal scanner routes require the configured bearer credential", async (
   );
   assert.deepEqual(result, { job: null });
   assert.deepEqual(await controller.heartbeat({ headers: { authorization: `Bearer ${process.env.SCANNER_API_TOKEN}` } }, { jobId, tenantId, workerId }), { renewed: true });
-  assert.deepEqual(await controller.fail({ headers: { authorization: `Bearer ${process.env.SCANNER_API_TOKEN}` } }, { jobId, tenantId, workerId, errorCode: "checkout_failed" }), { failed: true });
+  assert.deepEqual(await controller.fail({ headers: { authorization: `Bearer ${process.env.SCANNER_API_TOKEN}` } }, { jobId, tenantId, workerId, errorCode: "checkout_failed" }), { reported: true });
 });
 
 test("completion evaluates enabled workspace policy and fails the gate for threshold findings", async () => {
