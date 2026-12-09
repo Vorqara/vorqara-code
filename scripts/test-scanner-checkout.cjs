@@ -80,7 +80,7 @@ test("blobless Git tree enumeration does not materialize repository blobs", (t) 
 
     const tree = git(checkout, ["ls-tree", "-r", "-z", "FETCH_HEAD"]);
     assert.equal(parseGitTreeFileCount(tree), 1);
-    const metadata = tree.split("\\0")[0].split("\\t")[0].split(/\\s+/);
+    const metadata = tree.split("\0")[0].split("\t")[0].split(/\s+/);
     const blobId = metadata[2];
     assert.ok(blobId);
     assert.throws(
