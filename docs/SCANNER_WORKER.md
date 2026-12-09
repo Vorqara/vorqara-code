@@ -74,6 +74,27 @@ are excluded from new claims. The job becomes completed only after all three
 tools return parseable reports and the API accepts the results. If a tool
 fails, the job is marked failed and no successful result is implied.
 
+## Lease renewal and failure recovery
+
+A claimed scan starts with a 15-minute lease. The worker renews it every
+60 seconds through the authenticated internal heartbeat endpoint. Renewal is
+accepted only while the job is still running, the lease has not expired, and
+the tenant and worker IDs match. If the API confirms that the lease is no
+longer owned by this worker, or a heartbeat request cannot be confirmed, the
+worker aborts its active scanner subprocess and does not submit results.
+
+When checkout or worker execution fails, the worker submits one of a small
+allowlist of error codes; raw exception text, repository contents and tokens
+are not sent as failure metadata. The first two reported failures schedule
+bounded retries (30 seconds, then 60 seconds). The third failed attempt is
+terminal. A hard worker crash is recovered by the existing lease-expiry
+reclaimer, which can claim an expired job while attempts remain.
+
+A failure-report response means the report was accepted, not necessarily that
+the job is terminal: attempts one and two are scheduled for retry. Stale
+workers cannot renew, fail or complete a job after its lease expires or is
+reclaimed by another worker.
+
 ## Beta gate
 
 Before enabling this worker for external testers, build and run it against
