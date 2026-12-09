@@ -1,6 +1,6 @@
 import { execFile as execFileCallback } from "node:child_process";
 import { promisify } from "node:util";
-import { mkdtemp, readFile, readdir, rm, stat, unlink, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, readdir, rm, stat, unlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { randomUUID } from "node:crypto";
@@ -52,10 +52,10 @@ async function api<T>(path: string, body: unknown): Promise<T> {
   if (!response.ok) throw new Error(`Scanner API request failed (${response.status})`);
   return await response.json() as T;
 }
-async function runTool(tool: ToolName, directory: string, report: string): Promise<ToolResult> {
+async function runTool(tool: ToolName, directory: string, report: string, processEnv: NodeJS.ProcessEnv): Promise<ToolResult> {
   try {
     if (tool === "semgrep") {
-      const result = await command("semgrep", ["scan", "--config", "p/default", "--config", "/opt/vorqara/semgrep.yml", "--json", "--metrics=off", "--no-git-ignore", "--disable-nosem", directory], directory, buildScannerProcessEnv(process.env));
+      const result = await command("semgrep", ["scan", "--config", "p/default", "--config", "/opt/vorqara/semgrep.yml", "--json", "--metrics=off", "--no-git-ignore", "--disable-nosem", directory], directory, processEnv);
       if (result.code !== 0) throw new Error("Semgrep execution failed");
       if (!result.stdout.trim()) throw new Error("Semgrep returned no JSON output");
       const parsed = parseJson(result.stdout);
@@ -110,7 +110,10 @@ async function processJob(job: Job, repositoryToken: string): Promise<void> {
   const cloneUrl = validateCloneUrl(job.provider, job.cloneUrl, process.env.SCANNER_GITLAB_BASE_URL || 'https://gitlab.com');
   const root = await mkdtemp(join(tmpdir(), "vorqara-scan-"));
   const checkout = join(root, "source");
+  const jobHome = join(root, "home");
   const askpass = join(root, "git-askpass.sh");
+  await mkdir(jobHome, { mode: 0o700 });
+  const isolatedDirectories = { home: jobHome, temp: root };
   try {
     await writeFile(askpass,
       '#!/bin/sh\ncase "$1" in *Username*) if [ "$SCANNER_GIT_PROVIDER" = "gitlab" ]; then printf "%s\\n" "oauth2"; else printf "%s\\n" "x-access-token"; fi ;; *) printf "%s\\n" "$REPOSITORY_ACCESS_TOKEN" ;; esac\n',
@@ -119,7 +122,7 @@ async function processJob(job: Job, repositoryToken: string): Promise<void> {
     const clone = await command("git", [
       "-c", "credential.helper=", "-c", "http.followRedirects=false", "clone", "--depth=1", "--no-tags",
       "--single-branch", "--branch", job.requestedRef, cloneUrl, checkout,
-    ], root, buildGitProcessEnv(process.env, {
+    ], root, buildGitProcessEnv(process.env, isolatedDirectories, {
       askpass, provider: job.provider, repositoryToken,
     }));
     if (clone.code !== 0) throw new Error("Repository checkout failed");
@@ -127,7 +130,7 @@ async function processJob(job: Job, repositoryToken: string): Promise<void> {
     await sanitizeRepositoryTree(checkout);
     const results: ToolResult[] = [];
     for (const tool of ["semgrep", "osv-scanner", "gitleaks"] as const) {
-      results.push(await runTool(tool, checkout, join(root, "gitleaks-report.json")));
+      results.push(await runTool(tool, checkout, join(root, "gitleaks-report.json"), buildScannerProcessEnv(process.env, isolatedDirectories)));
     }
     await api("/api/internal/scanner/jobs/complete", {
       jobId: job.id, tenantId: job.tenantId, workerId: WORKER_ID, tools: results,
