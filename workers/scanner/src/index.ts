@@ -112,9 +112,9 @@ async function processJob(job: Job, repositoryToken: string): Promise<void> {
   const checkout = join(root, "source");
   const jobHome = join(root, "home");
   const askpass = join(root, "git-askpass.sh");
-  await mkdir(jobHome, { mode: 0o700 });
   const isolatedDirectories = { home: jobHome, temp: root };
   try {
+    await mkdir(jobHome, { mode: 0o700 });
     await writeFile(askpass,
       '#!/bin/sh\ncase "$1" in *Username*) if [ "$SCANNER_GIT_PROVIDER" = "gitlab" ]; then printf "%s\\n" "oauth2"; else printf "%s\\n" "x-access-token"; fi ;; *) printf "%s\\n" "$REPOSITORY_ACCESS_TOKEN" ;; esac\n',
       { mode: 0o700 },
