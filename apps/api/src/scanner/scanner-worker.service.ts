@@ -71,12 +71,19 @@ export class ScannerWorkerService {
     if (!job) return { job: null };
     const provider = String(job.provider);
     let repositoryToken: string;
-    if (provider === "github") {
-      repositoryToken = await this.github.createInstallationAccessToken(String(job.installation_id));
-    } else if (provider === "gitlab") {
-      repositoryToken = await this.gitlab.workerAccessToken(String(job.tenant_id), String(job.gitlab_connection_id));
-    } else {
-      throw new BadRequestException("Claimed scan job has an unsupported provider");
+    try {
+      if (provider === "github") {
+        repositoryToken = await this.github.createInstallationAccessToken(String(job.installation_id));
+      } else if (provider === "gitlab") {
+        repositoryToken = await this.gitlab.workerAccessToken(String(job.tenant_id), String(job.gitlab_connection_id));
+      } else {
+        throw new Error("Unsupported repository provider");
+      }
+    } catch {
+      // The row is already leased. Report a safe, non-secret failure code so
+      // it can be retried after bounded backoff or marked terminal at attempt 3.
+      await this.db.failScanJob(String(job.job_id), String(job.tenant_id), workerId, "provider_auth_failed").catch(() => false);
+      throw new BadRequestException("Repository credentials could not be issued for this scan");
     }
     return {
       job: {
