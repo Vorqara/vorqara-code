@@ -68,7 +68,7 @@ async function runTool(tool: ToolName, directory: string, report: string, proces
       const parsed = parseJson(result.stdout);
       return { tool, status: "completed", findings: normalizeOsv(parsed) };
     }
-    const result = await command("gitleaks", ["dir", "--config", "/opt/vorqara/gitleaks.toml", "--gitleaks-ignore-path", "/opt/vorqara/gitleaks-ignore", "--ignore-gitleaks-allow", "--report-format", "json", "--report-path", report, "--redact=100", "--timeout=120", directory], directory, buildScannerProcessEnv(process.env));
+    const result = await command("gitleaks", ["dir", "--config", "/opt/vorqara/gitleaks.toml", "--gitleaks-ignore-path", "/opt/vorqara/gitleaks-ignore", "--ignore-gitleaks-allow", "--report-format", "json", "--report-path", report, "--redact=100", "--timeout=120", directory], directory, processEnv);
     const raw = await readFile(report, "utf8");
     return { tool, status: "completed", findings: normalizeGitleaks(parseJson(raw)) };
   } catch {
