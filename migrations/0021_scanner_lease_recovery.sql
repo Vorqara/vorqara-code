@@ -58,11 +58,17 @@ BEGIN
         RAISE EXCEPTION 'Invalid scan failure report' USING ERRCODE = '22023';
     END IF;
 
+    -- Preserve the lease row as a delayed retry for attempts one and two.
+    -- The existing claim function reclaims it after lease_expires_at; attempt
+    -- three becomes terminal and cannot be reclaimed.
     UPDATE app.scan_jobs
-       SET status = 'failed',
-           worker_id = NULL,
-           lease_expires_at = NULL,
-           finished_at = clock_timestamp(),
+       SET status = CASE WHEN attempts >= 3 THEN 'failed' ELSE 'running' END,
+           worker_id = CASE WHEN attempts >= 3 THEN NULL ELSE worker_id END,
+           lease_expires_at = CASE
+             WHEN attempts >= 3 THEN NULL
+             ELSE clock_timestamp() + make_interval(secs => LEAST(300, 30 * attempts))
+           END,
+           finished_at = CASE WHEN attempts >= 3 THEN clock_timestamp() ELSE NULL END,
            error_code = p_error_code
      WHERE id = p_job_id
        AND tenant_id = p_tenant_id
