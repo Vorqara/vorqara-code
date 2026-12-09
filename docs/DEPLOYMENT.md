@@ -76,6 +76,35 @@ Run as a background worker with:
 
 The container image alone is not a complete sandbox. Do not enable external repository scanning until the runtime isolation controls and lease/retry behaviour have passed staging acceptance.
 
+For a Docker-based staging worker, use container-enforced limits rather than
+relying only on scanner flags. Example template (replace the image tag and
+supply secrets through the deployment secret manager):
+
+```bash
+docker run -d --name vorqara-code-scanner \
+  --restart unless-stopped \
+  --read-only \
+  --memory=2g --memory-swap=2g --cpus=2 --pids-limit=128 \
+  --security-opt=no-new-privileges --cap-drop=ALL \
+  --tmpfs /tmp:rw,nosuid,nodev,size=1g,uid=1000,gid=1000,mode=0700 \
+  --network scanner-egress \
+  --env SCANNER_API_BASE_URL \
+  --env SCANNER_API_TOKEN \
+  --env SCANNER_WORKER_ID \
+  --env HOME=/tmp --env TMPDIR=/tmp \
+  vorqara-code-scanner:staging
+```
+
+The `scanner-egress` network name is illustrative: it must be backed by a
+host/provider firewall or egress proxy that allows only the selected API,
+GitHub/GitLab origins and scanner services, and blocks cloud metadata and
+unneeded private-network destinations. A normal unrestricted Docker bridge
+does not satisfy this requirement. The 1 GiB temporary filesystem is a
+container-wide bound, not a per-job quota; keep worker concurrency at one
+until per-job isolation and quotas are implemented and tested. Tune the
+limits only after representative staging load tests. This command is a
+deployment template, not a claim that a worker has been provisioned.
+
 ## OAuth and webhook callback URLs
 
 After the API host and frontend host are approved, configure exact URLs:
