@@ -27,6 +27,40 @@ export class ScannerInternalController {
     return this.scanner.claim((body as { workerId: string }).workerId);
   }
 
+
+  @Post("jobs/heartbeat")
+  heartbeat(@Req() request: Request, @Body() body: unknown) {
+    assertWorker(request);
+    if (!body || typeof body !== "object" || Array.isArray(body)) {
+      throw new BadRequestException("A scan heartbeat payload is required");
+    }
+    const value = body as Record<string, unknown>;
+    if (typeof value.jobId !== "string" || typeof value.tenantId !== "string" ||
+        typeof value.workerId !== "string") {
+      throw new BadRequestException("Job, tenant and worker identifiers are required");
+    }
+    return this.scanner.heartbeat({
+      jobId: value.jobId, tenantId: value.tenantId, workerId: value.workerId,
+    });
+  }
+
+  @Post("jobs/fail")
+  fail(@Req() request: Request, @Body() body: unknown) {
+    assertWorker(request);
+    if (!body || typeof body !== "object" || Array.isArray(body)) {
+      throw new BadRequestException("A scan failure payload is required");
+    }
+    const value = body as Record<string, unknown>;
+    if (typeof value.jobId !== "string" || typeof value.tenantId !== "string" ||
+        typeof value.workerId !== "string" || typeof value.errorCode !== "string") {
+      throw new BadRequestException("Job, tenant, worker and error identifiers are required");
+    }
+    return this.scanner.fail({
+      jobId: value.jobId, tenantId: value.tenantId,
+      workerId: value.workerId, errorCode: value.errorCode,
+    });
+  }
+
   @Post("jobs/complete")
   complete(@Req() request: Request, @Body() body: unknown) {
     assertWorker(request);
