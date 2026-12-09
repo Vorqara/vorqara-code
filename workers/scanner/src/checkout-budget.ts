@@ -16,7 +16,9 @@ export function parseGitTreeBudget(
     if (separator < 0) throw new Error("Git tree metadata is malformed");
     const metadata = record.slice(0, separator).trim().split(/\s+/);
     if (metadata.length !== 4) throw new Error("Git tree metadata is malformed");
-    const [mode, type, , rawSize] = metadata;
+    const mode = metadata[0] ?? "";
+    const type = metadata[1] ?? "";
+    const rawSize = metadata[3] ?? "";
     if (type !== "blob") {
       throw new Error("Repository contains unsupported Git submodules or tree entries");
     }
