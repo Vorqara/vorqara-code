@@ -141,7 +141,7 @@ async function processJob(job: Job, repositoryToken: string, signal: AbortSignal
     }
     const tree = await command("git", ["ls-tree", "-r", "-z", "FETCH_HEAD"], checkout, undefined, signal);
     if (tree.code !== 0) throw new Error("Repository checkout failed: source tree preflight unavailable");
-    parseGitTreeBudget(tree.stdout);
+    parseGitTreeFileCount(tree.stdout);
     const materialize = await command("git", ["checkout", "--force", "--detach", "FETCH_HEAD"], checkout, checkoutEnv, signal);
     if (materialize.code !== 0) throw new Error("Repository checkout failed");
     await unlink(askpass).catch(() => undefined);
