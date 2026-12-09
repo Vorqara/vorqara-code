@@ -38,6 +38,31 @@ function cleanFinding(value: unknown): FindingInput {
 export class ScannerWorkerService {
   constructor(private readonly db: DatabaseService, private readonly github: GithubAppService, private readonly gitlab: GitlabIntegrationService) {}
 
+  async heartbeat(input: { jobId: string; tenantId: string; workerId: string }) {
+    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(input.jobId) ||
+        !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(input.tenantId) ||
+        !/^[A-Za-z0-9._:-]{8,128}$/.test(input.workerId)) {
+      throw new BadRequestException("Invalid scan heartbeat payload");
+    }
+    const renewed = await this.db.heartbeatScanJob(input.jobId, input.tenantId, input.workerId, 900);
+    return { renewed };
+  }
+
+  async fail(input: { jobId: string; tenantId: string; workerId: string; errorCode: string }) {
+    const allowed = [
+      "checkout_failed", "scanner_execution_failed", "resource_limit_exceeded",
+      "provider_auth_failed", "worker_internal_error", "lease_lost",
+    ];
+    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(input.jobId) ||
+        !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{12}$/i.test(input.tenantId) ||
+        !/^[A-Za-z0-9._:-]{8,128}$/.test(input.workerId) ||
+        !allowed.includes(input.errorCode)) {
+      throw new BadRequestException("Invalid scan failure payload");
+    }
+    const failed = await this.db.failScanJob(input.jobId, input.tenantId, input.workerId, input.errorCode);
+    return { failed };
+  }
+
   async claim(workerId: string) {
     if (!/^[A-Za-z0-9._:-]{8,128}$/.test(workerId)) {
       throw new BadRequestException("A valid scanner worker ID is required");
