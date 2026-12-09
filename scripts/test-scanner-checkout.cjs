@@ -1,5 +1,9 @@
 const assert = require("node:assert/strict");
 const { test } = require("node:test");
+const { execFileSync } = require("node:child_process");
+const { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } = require("node:fs");
+const { tmpdir } = require("node:os");
+const { join } = require("node:path");
 const { validateCloneUrl } = require("../workers/scanner/dist/checkout.js");
 const { parseGitTreeFileCount } = require("../workers/scanner/dist/checkout-budget.js");
 
@@ -47,4 +51,57 @@ test("rejects malformed tree records and submodules rather than silently omittin
 test("rejects unsafe file-count limits", () => {
   assert.throws(() => parseGitTreeFileCount("", 0));
   assert.throws(() => parseGitTreeFileCount("", Number.POSITIVE_INFINITY));
+});
+
+
+test("blobless Git tree enumeration does not materialize repository blobs", (t) => {
+  const root = mkdtempSync(join(tmpdir(), "vorqara-git-preflight-"));
+  const bare = join(root, "remote.git");
+  const source = join(root, "source");
+  const checkout = join(root, "checkout");
+  const git = (cwd, args, env = {}) => execFileSync("git", args, {
+    cwd, env: { ...process.env, ...env }, stdio: ["ignore", "pipe", "pipe"],
+  }).toString();
+  try {
+    execFileSync("git", ["init", "--quiet", "--bare", "-b", "main", bare]);
+    execFileSync("git", ["init", "--quiet", "-b", "main", source]);
+    execFileSync("git", ["config", "uploadpack.allowFilter", "true"], { cwd: bare });
+    writeFileSync(join(source, "README.md"), "fixture source content\n");
+    execFileSync("git", ["add", "README.md"], { cwd: source });
+    execFileSync("git", ["-c", "user.name=Fixture", "-c", "user.email=fixture@example.test", "commit", "--quiet", "-m", "fixture"], { cwd: source });
+    execFileSync("git", ["remote", "add", "origin", "file://" + bare], { cwd: source });
+    execFileSync("git", ["push", "--quiet", "origin", "main"], { cwd: source });
+
+    execFileSync("git", ["init", "--quiet", checkout]);
+    execFileSync("git", ["remote", "add", "origin", "file://" + bare], { cwd: checkout });
+    execFileSync("git", ["config", "remote.origin.promisor", "true"], { cwd: checkout });
+    execFileSync("git", ["config", "remote.origin.partialclonefilter", "blob:none"], { cwd: checkout });
+    git(checkout, ["-c", "protocol.version=2", "fetch", "--filter=blob:none", "--depth=1", "--no-tags", "origin", "main"]);
+
+    const tree = git(checkout, ["ls-tree", "-r", "-z", "FETCH_HEAD"]);
+    assert.equal(parseGitTreeFileCount(tree), 1);
+    const metadata = tree.split("\\0")[0].split("\\t")[0].split(/\\s+/);
+    const blobId = metadata[2];
+    assert.ok(blobId);
+    assert.throws(
+      () => execFileSync("git", ["cat-file", "-e", blobId], {
+        cwd: checkout, env: { ...process.env, GIT_NO_LAZY_FETCH: "1" }, stdio: "ignore",
+      }),
+      "tree enumeration must not fetch blob contents",
+    );
+
+    git(checkout, ["checkout", "--force", "--detach", "FETCH_HEAD"]);
+    assert.equal(readFileSync(join(checkout, "README.md"), "utf8"), "fixture source content\n");
+  } catch (error) {
+    if (error && typeof error === "object" && "stderr" in error) {
+      const stderr = Buffer.from(error.stderr || "").toString();
+      if (/filtering not recognized|does not support.*filter/i.test(stderr)) {
+        t.skip("Installed Git file transport does not support partial-clone filtering");
+        return;
+      }
+    }
+    throw error;
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
 });
