@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { randomUUID } from "node:crypto";
 import { normalizeGitleaks, normalizeOsv, normalizeSemgrep } from "./normalizers.js";
 import { validateCloneUrl } from "./checkout.js";
-import { parseGitTreeBudget } from "./checkout-budget.js";
+import { parseGitTreeFileCount } from "./checkout-budget.js";
 
 const execFile = promisify(execFileCallback);
 const API_BASE = required("SCANNER_API_BASE_URL").replace(/\/$/, "");
@@ -139,7 +139,7 @@ async function processJob(job: Job, repositoryToken: string, signal: AbortSignal
     if (fetch.code !== 0 || /filtering not recognized|filter.*not supported|filter.*unsupported/i.test(fetch.stderr)) {
       throw new Error("Repository checkout failed: partial clone filtering is required");
     }
-    const tree = await command("git", ["ls-tree", "-r", "-l", "-z", "FETCH_HEAD"], checkout, undefined, signal);
+    const tree = await command("git", ["ls-tree", "-r", "-z", "FETCH_HEAD"], checkout, undefined, signal);
     if (tree.code !== 0) throw new Error("Repository checkout failed: source tree preflight unavailable");
     parseGitTreeBudget(tree.stdout);
     const materialize = await command("git", ["checkout", "--force", "--detach", "FETCH_HEAD"], checkout, checkoutEnv, signal);
