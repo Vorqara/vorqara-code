@@ -28,24 +28,24 @@ test("rejects clone URLs with credentials, redirects, query, non-HTTPS or untrus
 
 test("preflights Git tree file count before blob materialization", () => {
   const tree = [
-    "100644 blob abcdef\\tsrc/app.ts",
-    "100755 blob bcdefa\\tbin/run",
-    "120000 blob cdefab\\tlink",
-  ].join("\\0") + "\\0";
+    "100644 blob abcdef\tsrc/app.ts",
+    "100755 blob bcdefa\tbin/run",
+    "120000 blob cdefab\tlink",
+  ].join("\0") + "\0";
   assert.equal(parseGitTreeFileCount(tree), 3);
 });
 
 test("rejects excessive file counts before repository blobs are materialized", () => {
   const tree = [
-    "100644 blob abcdef\\ta",
-    "100644 blob bcdefa\\tb",
-  ].join("\\0") + "\\0";
+    "100644 blob abcdef\ta",
+    "100644 blob bcdefa\tb",
+  ].join("\0") + "\0";
   assert.throws(() => parseGitTreeFileCount(tree, 1), /file-count limit/);
 });
 
 test("rejects malformed tree records and submodules rather than silently omitting them", () => {
   assert.throws(() => parseGitTreeFileCount("not-a-tree-record"), /malformed/);
-  assert.throws(() => parseGitTreeFileCount("160000 commit abcdef\\tvendor/library\\0"), /submodules/);
+  assert.throws(() => parseGitTreeFileCount("160000 commit abcdef\tvendor/library\0"), /submodules/);
 });
 
 test("rejects unsafe file-count limits", () => {
