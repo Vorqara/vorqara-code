@@ -55,20 +55,20 @@ async function api<T>(path: string, body: unknown): Promise<T> {
 async function runTool(tool: ToolName, directory: string, report: string, signal: AbortSignal): Promise<ToolResult> {
   try {
     if (tool === "semgrep") {
-      const result = await command("semgrep", ["scan", "--config", "p/default", "--config", "/opt/vorqara/semgrep.yml", "--json", "--metrics=off", "--no-git-ignore", "--disable-nosem", directory], directory);
+      const result = await command("semgrep", ["scan", "--config", "p/default", "--config", "/opt/vorqara/semgrep.yml", "--json", "--metrics=off", "--no-git-ignore", "--disable-nosem", directory], directory, undefined, signal);
       if (result.code !== 0) throw new Error("Semgrep execution failed");
       if (!result.stdout.trim()) throw new Error("Semgrep returned no JSON output");
       const parsed = parseJson(result.stdout);
       return { tool, status: "completed", findings: normalizeSemgrep(parsed) };
     }
     if (tool === "osv-scanner") {
-      const result = await command("osv-scanner", ["scan", "source", "-r", "--no-ignore", "--config=/opt/vorqara/osv-scanner.toml", "--format", "json", directory], directory);
+      const result = await command("osv-scanner", ["scan", "source", "-r", "--no-ignore", "--config=/opt/vorqara/osv-scanner.toml", "--format", "json", directory], directory, undefined, signal);
       if (result.code !== 0 && result.code !== 1) throw new Error("OSV-Scanner execution failed or no supported package manifests were found");
       if (!result.stdout.trim()) throw new Error("OSV-Scanner returned no JSON output");
       const parsed = parseJson(result.stdout);
       return { tool, status: "completed", findings: normalizeOsv(parsed) };
     }
-    const result = await command("gitleaks", ["dir", "--config", "/opt/vorqara/gitleaks.toml", "--gitleaks-ignore-path", "/opt/vorqara/gitleaks-ignore", "--ignore-gitleaks-allow", "--report-format", "json", "--report-path", report, "--redact=100", "--timeout=120", directory], directory);
+    const result = await command("gitleaks", ["dir", "--config", "/opt/vorqara/gitleaks.toml", "--gitleaks-ignore-path", "/opt/vorqara/gitleaks-ignore", "--ignore-gitleaks-allow", "--report-format", "json", "--report-path", report, "--redact=100", "--timeout=120", directory], directory, undefined, signal);
     const raw = await readFile(report, "utf8");
     return { tool, status: "completed", findings: normalizeGitleaks(parseJson(raw)) };
   } catch {
