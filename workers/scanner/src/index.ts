@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { randomUUID } from "node:crypto";
 import { normalizeGitleaks, normalizeOsv, normalizeSemgrep } from "./normalizers.js";
 import { validateCloneUrl } from "./checkout.js";
+import { parseGitTreeBudget } from "./checkout-budget.js";
 
 const execFile = promisify(execFileCallback);
 const API_BASE = required("SCANNER_API_BASE_URL").replace(/\/$/, "");
@@ -117,15 +118,33 @@ async function processJob(job: Job, repositoryToken: string, signal: AbortSignal
       '#!/bin/sh\ncase "$1" in *Username*) if [ "$SCANNER_GIT_PROVIDER" = "gitlab" ]; then printf "%s\\n" "oauth2"; else printf "%s\\n" "x-access-token"; fi ;; *) printf "%s\\n" "$REPOSITORY_ACCESS_TOKEN" ;; esac\n',
       { mode: 0o700 },
     );
-    const clone = await command("git", [
-      "-c", "credential.helper=", "-c", "http.followRedirects=false", "clone", "--depth=1", "--no-tags",
-      "--single-branch", "--branch", job.requestedRef, cloneUrl, checkout,
-    ], root, {
+    const checkoutEnv: NodeJS.ProcessEnv = {
       GIT_ASKPASS: askpass, GIT_TERMINAL_PROMPT: "0",
       SCANNER_GIT_PROVIDER: job.provider,
       REPOSITORY_ACCESS_TOKEN: repositoryToken,
-    }, signal);
-    if (clone.code !== 0) throw new Error("Repository checkout failed");
+    };
+    const init = await command("git", ["init", "--quiet", checkout], root, undefined, signal);
+    if (init.code !== 0) throw new Error("Repository checkout failed");
+    const remote = await command("git", ["remote", "add", "origin", cloneUrl], checkout, undefined, signal);
+    if (remote.code !== 0) throw new Error("Repository checkout failed");
+    // Request a blobless, shallow fetch so file contents are not downloaded
+    // until the immutable tree has passed the source-size preflight.
+    await command("git", ["config", "remote.origin.promisor", "true"], checkout, undefined, signal);
+    await command("git", ["config", "remote.origin.partialclonefilter", "blob:none"], checkout, undefined, signal);
+    const fetch = await command("git", [
+      "-c", "credential.helper=", "-c", "http.followRedirects=false",
+      "-c", "protocol.version=2", "fetch", "--filter=blob:none", "--depth=1",
+      "--no-tags", "origin", job.requestedRef,
+    ], checkout, checkoutEnv, signal);
+    if (fetch.code !== 0 || /filtering not recognized|filter.*not supported|filter.*unsupported/i.test(fetch.stderr)) {
+      throw new Error("Repository checkout failed: partial clone filtering is required");
+    }
+    const tree = await command("git", ["ls-tree", "-r", "-l", "-z", "FETCH_HEAD"], checkout, undefined, signal);
+    if (tree.code !== 0) throw new Error("Repository checkout failed: source tree preflight unavailable");
+    parseGitTreeBudget(tree.stdout);
+    const materialize = await command("git", ["checkout", "--force", "--detach", "FETCH_HEAD"], checkout, checkoutEnv, signal);
+    if (materialize.code !== 0) throw new Error("Repository checkout failed");
+    await unlink(askpass).catch(() => undefined);
     await rm(join(checkout, ".git"), { recursive: true, force: true });
     await sanitizeRepositoryTree(checkout);
     const results: ToolResult[] = [];
