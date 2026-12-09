@@ -19,6 +19,8 @@ function fixture(overrides = {}) {
   };
   const db = {
     claimScanJob: async () => null,
+    heartbeatScanJob: async () => false,
+    failScanJob: async () => false,
     withTenant: async (_tenant, callback) => callback(async (sql, params) => {
       statements.push({ sql, params });
       if (sql.includes("FROM app.scan_jobs") && sql.includes("FOR UPDATE")) return { rows: [row] };
@@ -78,6 +80,31 @@ test("GitLab claims resolve the tenant-scoped OAuth token just in time", async (
   assert.equal("installationToken" in result, false);
 });
 
+
+test("heartbeat renews only a valid job, tenant and worker lease", async () => {
+  const { service, db } = fixture();
+  let args;
+  db.heartbeatScanJob = async (...values) => { args = values; return true; };
+  assert.deepEqual(await service.heartbeat({ jobId, tenantId, workerId }), { renewed: true });
+  assert.deepEqual(args, [jobId, tenantId, workerId, 900]);
+  await assert.rejects(
+    () => service.heartbeat({ jobId: "invalid", tenantId, workerId }),
+    (error) => error.status === 400,
+  );
+});
+
+test("failure reports accept only safe error codes and delegate the active lease", async () => {
+  const { service, db } = fixture();
+  let args;
+  db.failScanJob = async (...values) => { args = values; return true; };
+  assert.deepEqual(await service.fail({ jobId, tenantId, workerId, errorCode: "checkout_failed" }), { failed: true });
+  assert.deepEqual(args, [jobId, tenantId, workerId, "checkout_failed"]);
+  await assert.rejects(
+    () => service.fail({ jobId, tenantId, workerId, errorCode: "raw-secret-in-error" }),
+    (error) => error.status === 400,
+  );
+});
+
 test("completion stores normalized results and marks the leased job completed", async () => {
   const { service, statements } = fixture();
   const result = await service.complete({ jobId, tenantId, workerId, tools: results });
@@ -127,7 +154,7 @@ test("completion rejects path traversal, duplicate tools and incomplete tool set
 
 test("internal scanner routes require the configured bearer credential", async () => {
   process.env.SCANNER_API_TOKEN = "test-scanner-api-token-that-is-long-enough";
-  const scanner = { claim: async () => ({ job: null }), complete: async () => ({ accepted: true }) };
+  const scanner = { claim: async () => ({ job: null }), complete: async () => ({ accepted: true }), heartbeat: async () => ({ renewed: true }), fail: async () => ({ failed: true }) };
   const controller = new ScannerInternalController(scanner);
   assert.throws(
     () => controller.claim({ headers: { authorization: "Bearer wrong" } }, { workerId }),
@@ -138,6 +165,8 @@ test("internal scanner routes require the configured bearer credential", async (
     { workerId },
   );
   assert.deepEqual(result, { job: null });
+  assert.deepEqual(await controller.heartbeat({ headers: { authorization: `Bearer ${process.env.SCANNER_API_TOKEN}` } }, { jobId, tenantId, workerId }), { renewed: true });
+  assert.deepEqual(await controller.fail({ headers: { authorization: `Bearer ${process.env.SCANNER_API_TOKEN}` } }, { jobId, tenantId, workerId, errorCode: "checkout_failed" }), { failed: true });
 });
 
 test("completion evaluates enabled workspace policy and fails the gate for threshold findings", async () => {
