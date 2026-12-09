@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { randomUUID } from "node:crypto";
 import { normalizeGitleaks, normalizeOsv, normalizeSemgrep } from "./normalizers.js";
 import { validateCloneUrl } from "./checkout.js";
+import { buildGitProcessEnv, buildScannerProcessEnv } from "./runtime-env.js";
 
 const execFile = promisify(execFileCallback);
 const API_BASE = required("SCANNER_API_BASE_URL").replace(/\/$/, "");
@@ -29,10 +30,10 @@ function parseJson(value: string): unknown {
   if (!value.trim()) return {};
   return JSON.parse(value) as unknown;
 }
-async function command(binary: string, args: string[], cwd: string, env?: NodeJS.ProcessEnv) {
+async function command(binary: string, args: string[], cwd: string, env: NodeJS.ProcessEnv) {
   try {
     const result = await execFile(binary, args, {
-      cwd, env: { ...process.env, ...env }, timeout: 180_000, maxBuffer: MAX_BUFFER,
+      cwd, env, timeout: 180_000, maxBuffer: MAX_BUFFER,
       windowsHide: true,
     });
     return { stdout: result.stdout, stderr: result.stderr, code: 0 };
@@ -54,20 +55,20 @@ async function api<T>(path: string, body: unknown): Promise<T> {
 async function runTool(tool: ToolName, directory: string, report: string): Promise<ToolResult> {
   try {
     if (tool === "semgrep") {
-      const result = await command("semgrep", ["scan", "--config", "p/default", "--config", "/opt/vorqara/semgrep.yml", "--json", "--metrics=off", "--no-git-ignore", "--disable-nosem", directory], directory);
+      const result = await command("semgrep", ["scan", "--config", "p/default", "--config", "/opt/vorqara/semgrep.yml", "--json", "--metrics=off", "--no-git-ignore", "--disable-nosem", directory], directory, buildScannerProcessEnv(process.env));
       if (result.code !== 0) throw new Error("Semgrep execution failed");
       if (!result.stdout.trim()) throw new Error("Semgrep returned no JSON output");
       const parsed = parseJson(result.stdout);
       return { tool, status: "completed", findings: normalizeSemgrep(parsed) };
     }
     if (tool === "osv-scanner") {
-      const result = await command("osv-scanner", ["scan", "source", "-r", "--no-ignore", "--config=/opt/vorqara/osv-scanner.toml", "--format", "json", directory], directory);
+      const result = await command("osv-scanner", ["scan", "source", "-r", "--no-ignore", "--config=/opt/vorqara/osv-scanner.toml", "--format", "json", directory], directory, buildScannerProcessEnv(process.env));
       if (result.code !== 0 && result.code !== 1) throw new Error("OSV-Scanner execution failed or no supported package manifests were found");
       if (!result.stdout.trim()) throw new Error("OSV-Scanner returned no JSON output");
       const parsed = parseJson(result.stdout);
       return { tool, status: "completed", findings: normalizeOsv(parsed) };
     }
-    const result = await command("gitleaks", ["dir", "--config", "/opt/vorqara/gitleaks.toml", "--gitleaks-ignore-path", "/opt/vorqara/gitleaks-ignore", "--ignore-gitleaks-allow", "--report-format", "json", "--report-path", report, "--redact=100", "--timeout=120", directory], directory);
+    const result = await command("gitleaks", ["dir", "--config", "/opt/vorqara/gitleaks.toml", "--gitleaks-ignore-path", "/opt/vorqara/gitleaks-ignore", "--ignore-gitleaks-allow", "--report-format", "json", "--report-path", report, "--redact=100", "--timeout=120", directory], directory, buildScannerProcessEnv(process.env));
     const raw = await readFile(report, "utf8");
     return { tool, status: "completed", findings: normalizeGitleaks(parseJson(raw)) };
   } catch {
@@ -118,11 +119,9 @@ async function processJob(job: Job, repositoryToken: string): Promise<void> {
     const clone = await command("git", [
       "-c", "credential.helper=", "-c", "http.followRedirects=false", "clone", "--depth=1", "--no-tags",
       "--single-branch", "--branch", job.requestedRef, cloneUrl, checkout,
-    ], root, {
-      GIT_ASKPASS: askpass, GIT_TERMINAL_PROMPT: "0",
-      SCANNER_GIT_PROVIDER: job.provider,
-      REPOSITORY_ACCESS_TOKEN: repositoryToken,
-    });
+    ], root, buildGitProcessEnv(process.env, {
+      askpass, provider: job.provider, repositoryToken,
+    }));
     if (clone.code !== 0) throw new Error("Repository checkout failed");
     await rm(join(checkout, ".git"), { recursive: true, force: true });
     await sanitizeRepositoryTree(checkout);
