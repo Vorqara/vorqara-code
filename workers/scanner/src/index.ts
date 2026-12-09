@@ -159,8 +159,8 @@ async function main() {
         }).then((result) => {
           if (!result.renewed) controller.abort();
         }).catch(() => {
-          // A transient heartbeat error is retried on the next interval.
-          // The lease remains bounded by the API/database expiry.
+          // Fail closed: stop work if the lease cannot be confirmed.
+          controller.abort();
         });
       }, 60_000);
       try {
