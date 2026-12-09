@@ -51,7 +51,7 @@ BEGIN
     IF p_job_id IS NULL OR p_tenant_id IS NULL
        OR p_worker_id IS NULL OR length(p_worker_id) < 8 OR length(p_worker_id) > 128
        OR p_worker_id !~ '^[A-Za-z0-9._:-]+$'
-       OR p_error_code NOT IN (
+       OR p_error_code IS NULL OR p_error_code NOT IN (
          'checkout_failed', 'scanner_execution_failed', 'resource_limit_exceeded',
          'provider_auth_failed', 'worker_internal_error', 'lease_lost'
        ) THEN
