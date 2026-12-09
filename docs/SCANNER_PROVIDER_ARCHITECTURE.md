@@ -1,6 +1,6 @@
 # Scanner provider architecture
 
-Status: provider-neutral queue migration and API/worker integration are implemented on `feature/gitlab-scan-execution-2026-12-08`. Automated verification is running; staging provider acceptance, dashboard controls, webhook lifecycle and independent security review remain outstanding. This does not authorize external customer scanning.
+Status: provider-neutral queue migration and API/worker integration are implemented on `feature/gitlab-scan-execution-2026-12-08`. Scanner processes still run inside a shared long-lived worker container: there is no disposable per-scan execution boundary yet. Process environment allowlisting and worker-container hardening are defense in depth, not sandbox isolation. Automated verification is running; staging provider acceptance, dashboard controls, webhook lifecycle and independent security review remain outstanding. This does not authorize external customer scanning.
 
 ## Invariants
 
