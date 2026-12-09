@@ -29,14 +29,15 @@ function parseJson(value: string): unknown {
   if (!value.trim()) return {};
   return JSON.parse(value) as unknown;
 }
-async function command(binary: string, args: string[], cwd: string, env?: NodeJS.ProcessEnv) {
+async function command(binary: string, args: string[], cwd: string, env?: NodeJS.ProcessEnv, signal?: AbortSignal) {
   try {
     const result = await execFile(binary, args, {
-      cwd, env: { ...process.env, ...env }, timeout: 180_000, maxBuffer: MAX_BUFFER,
+      cwd, env: { ...process.env, ...env }, timeout: 180_000, maxBuffer: MAX_BUFFER, signal,
       windowsHide: true,
     });
     return { stdout: result.stdout, stderr: result.stderr, code: 0 };
   } catch (error) {
+    if (signal?.aborted) throw error;
     const e = error as Error & { stdout?: string; stderr?: string; code?: number | string };
     return { stdout: e.stdout ?? "", stderr: e.stderr ?? "", code: typeof e.code === "number" ? e.code : 1 };
   }
@@ -51,7 +52,7 @@ async function api<T>(path: string, body: unknown): Promise<T> {
   if (!response.ok) throw new Error(`Scanner API request failed (${response.status})`);
   return await response.json() as T;
 }
-async function runTool(tool: ToolName, directory: string, report: string): Promise<ToolResult> {
+async function runTool(tool: ToolName, directory: string, report: string, signal: AbortSignal): Promise<ToolResult> {
   try {
     if (tool === "semgrep") {
       const result = await command("semgrep", ["scan", "--config", "p/default", "--config", "/opt/vorqara/semgrep.yml", "--json", "--metrics=off", "--no-git-ignore", "--disable-nosem", directory], directory);
@@ -71,6 +72,7 @@ async function runTool(tool: ToolName, directory: string, report: string): Promi
     const raw = await readFile(report, "utf8");
     return { tool, status: "completed", findings: normalizeGitleaks(parseJson(raw)) };
   } catch {
+    if (signal.aborted) throw new Error("Scanner lease lost");
     return { tool, status: "failed", findings: [] };
   }
 }
@@ -101,7 +103,7 @@ async function sanitizeRepositoryTree(directory: string, budget = { files: 0, by
   }
 }
 
-async function processJob(job: Job, repositoryToken: string): Promise<void> {
+async function processJob(job: Job, repositoryToken: string, signal: AbortSignal): Promise<void> {
   if (!/^(?![-.])(?!.*\.\.)(?!.*\\)(?!.*\s)[A-Za-z0-9._/-]{1,200}$/.test(job.requestedRef) ||
       !repositoryToken || repositoryToken.length < 10) {
     throw new Error("Claimed repository metadata failed validation");
@@ -122,14 +124,15 @@ async function processJob(job: Job, repositoryToken: string): Promise<void> {
       GIT_ASKPASS: askpass, GIT_TERMINAL_PROMPT: "0",
       SCANNER_GIT_PROVIDER: job.provider,
       REPOSITORY_ACCESS_TOKEN: repositoryToken,
-    });
+    }, signal);
     if (clone.code !== 0) throw new Error("Repository checkout failed");
     await rm(join(checkout, ".git"), { recursive: true, force: true });
     await sanitizeRepositoryTree(checkout);
     const results: ToolResult[] = [];
     for (const tool of ["semgrep", "osv-scanner", "gitleaks"] as const) {
-      results.push(await runTool(tool, checkout, join(root, "gitleaks-report.json")));
+      results.push(await runTool(tool, checkout, join(root, "gitleaks-report.json"), signal));
     }
+    if (signal.aborted) throw new Error("Scanner lease lost");
     await api("/api/internal/scanner/jobs/complete", {
       jobId: job.id, tenantId: job.tenantId, workerId: WORKER_ID, tools: results,
     });
@@ -148,11 +151,35 @@ async function main() {
     try {
       const claimed = await api<{ job: Job | null; repositoryToken?: string }>("/api/internal/scanner/jobs/claim", { workerId: WORKER_ID });
       if (!claimed.job) { await sleep(POLL_MS); continue; }
-      if (!claimed.repositoryToken) throw new Error("Claimed job has no repository access token");
-      await processJob(claimed.job, claimed.repositoryToken);
-    } catch (error) {
-      const message = error instanceof Error ? error.message : "Unknown worker error";
-      console.error(`Scanner worker cycle failed: ${message.slice(0, 200)}`);
+      const job = claimed.job;
+      const controller = new AbortController();
+      const heartbeatTimer = setInterval(() => {
+        void api<{ renewed: boolean }>("/api/internal/scanner/jobs/heartbeat", {
+          jobId: job.id, tenantId: job.tenantId, workerId: WORKER_ID,
+        }).then((result) => {
+          if (!result.renewed) controller.abort();
+        }).catch(() => {
+          // A transient heartbeat error is retried on the next interval.
+          // The lease remains bounded by the API/database expiry.
+        });
+      }, 60_000);
+      try {
+        if (!claimed.repositoryToken) throw new Error("Claimed job has no repository access token");
+        await processJob(job, claimed.repositoryToken, controller.signal);
+      } catch (error) {
+        if (!controller.signal.aborted) {
+          const errorCode = error instanceof Error && error.message === "Repository checkout failed"
+            ? "checkout_failed" : "scanner_execution_failed";
+          await api("/api/internal/scanner/jobs/fail", {
+            jobId: job.id, tenantId: job.tenantId, workerId: WORKER_ID, errorCode,
+          }).catch(() => undefined);
+        }
+        console.error("Scanner job failed; lease recovery will handle retry or terminal failure.");
+      } finally {
+        clearInterval(heartbeatTimer);
+      }
+    } catch {
+      console.error("Scanner worker could not claim or process a job.");
       await sleep(POLL_MS);
     }
   }
