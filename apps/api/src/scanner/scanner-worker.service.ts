@@ -59,8 +59,8 @@ export class ScannerWorkerService {
         !allowed.includes(input.errorCode)) {
       throw new BadRequestException("Invalid scan failure payload");
     }
-    const failed = await this.db.failScanJob(input.jobId, input.tenantId, input.workerId, input.errorCode);
-    return { failed };
+    const reported = await this.db.failScanJob(input.jobId, input.tenantId, input.workerId, input.errorCode);
+    return { reported };
   }
 
   async claim(workerId: string) {
