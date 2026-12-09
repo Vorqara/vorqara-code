@@ -82,3 +82,7 @@ dependency and secret-detection test cases. Verify false-positive handling,
 output limits, resource limits, lease expiry/retry behavior, token redaction,
 provider-origin enforcement and tenant isolation. Do not connect customer
 repositories until this acceptance is complete.
+
+## Subprocess environment isolation
+
+The worker constructs a separate allowlisted environment for each child process. Git checkout receives only the one-job repository credential through `GIT_ASKPASS`; Semgrep, OSV-Scanner and Gitleaks receive runtime essentials (such as `PATH`, temporary-directory settings and locale) but never receive the worker API token, repository access token, Git askpass path, provider OAuth secrets, database URL or cloud credentials. Regression tests cover both environment builders. This is defense in depth: scanner processes still require the deployment-level sandbox and network/resource restrictions described above.
