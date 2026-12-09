@@ -57,6 +57,26 @@ test("claim validates worker identity and returns only the leased job token", as
   await assert.rejects(() => service.claim("bad"), (error) => error.status === 400);
 });
 
+
+test("provider credential failure is reported against the claimed worker lease", async () => {
+  const { service, db, github } = fixture();
+  db.claimScanJob = async () => ({
+    job_id: jobId, tenant_id: tenantId, repository_id: "repo-3", provider: "github",
+    github_repository_id: "github-repo-id", gitlab_project_id: null, gitlab_connection_id: null,
+    clone_url: "https://github.com/example/app.git", owner_login: "example",
+    repository_name: "app", default_branch: "main", requested_ref: "main",
+    attempts: 1, installation_id: 900001,
+  });
+  github.createInstallationAccessToken = async () => { throw new Error("provider secret must not be returned"); };
+  let report;
+  db.failScanJob = async (...values) => { report = values; return true; };
+  await assert.rejects(
+    () => service.claim(workerId),
+    (error) => error.status === 400 && !error.message.includes("provider secret"),
+  );
+  assert.deepEqual(report, [jobId, tenantId, workerId, "provider_auth_failed"]);
+});
+
 test("GitLab claims resolve the tenant-scoped OAuth token just in time", async () => {
   const { service, db, gitlab } = fixture();
   let requested = null;
