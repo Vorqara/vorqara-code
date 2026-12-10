@@ -7,6 +7,9 @@ on:
       - "foundation/**"
       - "feature/**"
       - "fix/**"
+      - "security/**"
+      - "audit/**"
+      - "reliability/**"
   pull_request:
     branches:
       - main

@@ -38,6 +38,31 @@ function cleanFinding(value: unknown): FindingInput {
 export class ScannerWorkerService {
   constructor(private readonly db: DatabaseService, private readonly github: GithubAppService, private readonly gitlab: GitlabIntegrationService) {}
 
+  async heartbeat(input: { jobId: string; tenantId: string; workerId: string }) {
+    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(input.jobId) ||
+        !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(input.tenantId) ||
+        !/^[A-Za-z0-9._:-]{8,128}$/.test(input.workerId)) {
+      throw new BadRequestException("Invalid scan heartbeat payload");
+    }
+    const renewed = await this.db.heartbeatScanJob(input.jobId, input.tenantId, input.workerId, 900);
+    return { renewed };
+  }
+
+  async fail(input: { jobId: string; tenantId: string; workerId: string; errorCode: string }) {
+    const allowed = [
+      "checkout_failed", "scanner_execution_failed", "resource_limit_exceeded",
+      "provider_auth_failed", "worker_internal_error", "lease_lost",
+    ];
+    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(input.jobId) ||
+        !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(input.tenantId) ||
+        !/^[A-Za-z0-9._:-]{8,128}$/.test(input.workerId) ||
+        !allowed.includes(input.errorCode)) {
+      throw new BadRequestException("Invalid scan failure payload");
+    }
+    const reported = await this.db.failScanJob(input.jobId, input.tenantId, input.workerId, input.errorCode);
+    return { reported };
+  }
+
   async claim(workerId: string) {
     if (!/^[A-Za-z0-9._:-]{8,128}$/.test(workerId)) {
       throw new BadRequestException("A valid scanner worker ID is required");
@@ -46,12 +71,19 @@ export class ScannerWorkerService {
     if (!job) return { job: null };
     const provider = String(job.provider);
     let repositoryToken: string;
-    if (provider === "github") {
-      repositoryToken = await this.github.createInstallationAccessToken(String(job.installation_id));
-    } else if (provider === "gitlab") {
-      repositoryToken = await this.gitlab.workerAccessToken(String(job.tenant_id), String(job.gitlab_connection_id));
-    } else {
-      throw new BadRequestException("Claimed scan job has an unsupported provider");
+    try {
+      if (provider === "github") {
+        repositoryToken = await this.github.createInstallationAccessToken(String(job.installation_id));
+      } else if (provider === "gitlab") {
+        repositoryToken = await this.gitlab.workerAccessToken(String(job.tenant_id), String(job.gitlab_connection_id));
+      } else {
+        throw new Error("Unsupported repository provider");
+      }
+    } catch {
+      // The row is already leased. Report a safe, non-secret failure code so
+      // it can be retried after bounded backoff or marked terminal at attempt 3.
+      await this.db.failScanJob(String(job.job_id), String(job.tenant_id), workerId, "provider_auth_failed").catch(() => false);
+      throw new BadRequestException("Repository credentials could not be issued for this scan");
     }
     return {
       job: {
