@@ -1,6 +1,6 @@
 import { execFile as execFileCallback } from "node:child_process";
 import { promisify } from "node:util";
-import { mkdtemp, readFile, readdir, rm, stat, unlink, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, readdir, rm, stat, unlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { normalizeGitleaks, normalizeOsv, normalizeSemgrep } from "./normalizers.js";
@@ -8,6 +8,7 @@ import { createWorkerIdentity } from "./worker-identity.js";
 import { validateCloneUrl } from "./checkout.js";
 import { parseGitTreeFileCount } from "./checkout-budget.js";
 import { classifyScanFailure } from "./failure-codes.js";
+import { buildGitProcessEnv, buildScannerProcessEnv } from "./runtime-env.js";
 
 const execFile = promisify(execFileCallback);
 const API_BASE = required("SCANNER_API_BASE_URL").replace(/\/$/, "");
@@ -32,10 +33,10 @@ function parseJson(value: string): unknown {
   if (!value.trim()) return {};
   return JSON.parse(value) as unknown;
 }
-async function command(binary: string, args: string[], cwd: string, env?: NodeJS.ProcessEnv, signal?: AbortSignal) {
+async function command(binary: string, args: string[], cwd: string, env: NodeJS.ProcessEnv, signal?: AbortSignal) {
   try {
     const result = await execFile(binary, args, {
-      cwd, env: { ...process.env, ...env }, timeout: 180_000, maxBuffer: MAX_BUFFER, signal,
+      cwd, env, timeout: 180_000, maxBuffer: MAX_BUFFER, signal,
       windowsHide: true,
     });
     return { stdout: result.stdout, stderr: result.stderr, code: 0 };
@@ -55,23 +56,23 @@ async function api<T>(path: string, body: unknown): Promise<T> {
   if (!response.ok) throw new Error(`Scanner API request failed (${response.status})`);
   return await response.json() as T;
 }
-async function runTool(tool: ToolName, directory: string, report: string, signal: AbortSignal): Promise<ToolResult> {
+async function runTool(tool: ToolName, directory: string, report: string, processEnv: NodeJS.ProcessEnv, signal: AbortSignal): Promise<ToolResult> {
   try {
     if (tool === "semgrep") {
-      const result = await command("semgrep", ["scan", "--config", "p/default", "--config", "/opt/vorqara/semgrep.yml", "--json", "--metrics=off", "--no-git-ignore", "--disable-nosem", directory], directory, undefined, signal);
+      const result = await command("semgrep", ["scan", "--config", "p/default", "--config", "/opt/vorqara/semgrep.yml", "--json", "--metrics=off", "--no-git-ignore", "--disable-nosem", directory], directory, processEnv, signal);
       if (result.code !== 0) throw new Error("Semgrep execution failed");
       if (!result.stdout.trim()) throw new Error("Semgrep returned no JSON output");
       const parsed = parseJson(result.stdout);
       return { tool, status: "completed", findings: normalizeSemgrep(parsed) };
     }
     if (tool === "osv-scanner") {
-      const result = await command("osv-scanner", ["scan", "source", "-r", "--no-ignore", "--config=/opt/vorqara/osv-scanner.toml", "--format", "json", directory], directory, undefined, signal);
+      const result = await command("osv-scanner", ["scan", "source", "-r", "--no-ignore", "--config=/opt/vorqara/osv-scanner.toml", "--format", "json", directory], directory, processEnv, signal);
       if (result.code !== 0 && result.code !== 1) throw new Error("OSV-Scanner execution failed or no supported package manifests were found");
       if (!result.stdout.trim()) throw new Error("OSV-Scanner returned no JSON output");
       const parsed = parseJson(result.stdout);
       return { tool, status: "completed", findings: normalizeOsv(parsed) };
     }
-    const result = await command("gitleaks", ["dir", "--config", "/opt/vorqara/gitleaks.toml", "--gitleaks-ignore-path", "/opt/vorqara/gitleaks-ignore", "--ignore-gitleaks-allow", "--report-format", "json", "--report-path", report, "--redact=100", "--timeout=120", directory], directory, undefined, signal);
+    const result = await command("gitleaks", ["dir", "--config", "/opt/vorqara/gitleaks.toml", "--gitleaks-ignore-path", "/opt/vorqara/gitleaks-ignore", "--ignore-gitleaks-allow", "--report-format", "json", "--report-path", report, "--redact=100", "--timeout=120", directory], directory, processEnv, signal);
     const raw = await readFile(report, "utf8");
     return { tool, status: "completed", findings: normalizeGitleaks(parseJson(raw)) };
   } catch {
@@ -114,25 +115,27 @@ async function processJob(job: Job, repositoryToken: string, signal: AbortSignal
   const cloneUrl = validateCloneUrl(job.provider, job.cloneUrl, process.env.SCANNER_GITLAB_BASE_URL || 'https://gitlab.com');
   const root = await mkdtemp(join(tmpdir(), "vorqara-scan-"));
   const checkout = join(root, "source");
+  const jobHome = join(root, "home");
   const askpass = join(root, "git-askpass.sh");
+  const isolatedDirectories = { home: jobHome, temp: root };
   try {
+    await mkdir(jobHome, { mode: 0o700 });
     await writeFile(askpass,
       '#!/bin/sh\ncase "$1" in *Username*) if [ "$SCANNER_GIT_PROVIDER" = "gitlab" ]; then printf "%s\\n" "oauth2"; else printf "%s\\n" "x-access-token"; fi ;; *) printf "%s\\n" "$REPOSITORY_ACCESS_TOKEN" ;; esac\n',
       { mode: 0o700 },
     );
-    const checkoutEnv: NodeJS.ProcessEnv = {
-      GIT_ASKPASS: askpass, GIT_TERMINAL_PROMPT: "0",
-      SCANNER_GIT_PROVIDER: job.provider,
-      REPOSITORY_ACCESS_TOKEN: repositoryToken,
-    };
-    const init = await command("git", ["init", "--quiet", checkout], root, undefined, signal);
+    const checkoutEnv = buildGitProcessEnv(process.env, isolatedDirectories, {
+      askpass, provider: job.provider, repositoryToken,
+    });
+    const scannerEnv = buildScannerProcessEnv(process.env, isolatedDirectories);
+    const init = await command("git", ["init", "--quiet", checkout], root, scannerEnv, signal);
     if (init.code !== 0) throw new Error("Repository checkout failed");
-    const remote = await command("git", ["remote", "add", "origin", cloneUrl], checkout, undefined, signal);
+    const remote = await command("git", ["remote", "add", "origin", cloneUrl], checkout, scannerEnv, signal);
     if (remote.code !== 0) throw new Error("Repository checkout failed");
     // Request a blobless, shallow fetch so file contents are not downloaded
     // until the immutable tree has passed the source-size preflight.
-    await command("git", ["config", "remote.origin.promisor", "true"], checkout, undefined, signal);
-    await command("git", ["config", "remote.origin.partialclonefilter", "blob:none"], checkout, undefined, signal);
+    await command("git", ["config", "remote.origin.promisor", "true"], checkout, scannerEnv, signal);
+    await command("git", ["config", "remote.origin.partialclonefilter", "blob:none"], checkout, scannerEnv, signal);
     const fetch = await command("git", [
       "-c", "credential.helper=", "-c", "http.followRedirects=false",
       "-c", "protocol.version=2", "fetch", "--filter=blob:none", "--depth=1",
@@ -141,7 +144,7 @@ async function processJob(job: Job, repositoryToken: string, signal: AbortSignal
     if (fetch.code !== 0 || /filtering not recognized|filter.*not supported|filter.*unsupported/i.test(fetch.stderr)) {
       throw new Error("Repository checkout failed: partial clone filtering is required");
     }
-    const tree = await command("git", ["ls-tree", "-r", "-z", "FETCH_HEAD"], checkout, undefined, signal);
+    const tree = await command("git", ["ls-tree", "-r", "-z", "FETCH_HEAD"], checkout, scannerEnv, signal);
     if (tree.code !== 0) throw new Error("Repository checkout failed: source tree preflight unavailable");
     parseGitTreeFileCount(tree.stdout);
     const materialize = await command("git", ["checkout", "--force", "--detach", "FETCH_HEAD"], checkout, checkoutEnv, signal);
@@ -151,7 +154,7 @@ async function processJob(job: Job, repositoryToken: string, signal: AbortSignal
     await sanitizeRepositoryTree(checkout);
     const results: ToolResult[] = [];
     for (const tool of ["semgrep", "osv-scanner", "gitleaks"] as const) {
-      results.push(await runTool(tool, checkout, join(root, "gitleaks-report.json"), signal));
+      results.push(await runTool(tool, checkout, join(root, "gitleaks-report.json"), scannerEnv, signal));
     }
     if (signal.aborted) throw new Error("Scanner lease lost");
     await api("/api/internal/scanner/jobs/complete", {
