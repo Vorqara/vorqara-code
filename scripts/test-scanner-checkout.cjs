@@ -5,8 +5,17 @@ const { mkdtempSync, readFileSync, rmSync, writeFileSync } = require("node:fs");
 const { tmpdir } = require("node:os");
 const { join } = require("node:path");
 const { validateCloneUrl } = require("../workers/scanner/dist/checkout.js");
+const { createWorkerIdentity } = require("../workers/scanner/dist/worker-identity.js");
 const { parseGitTreeFileCount } = require("../workers/scanner/dist/checkout-budget.js");
 const { classifyScanFailure } = require("../workers/scanner/dist/failure-codes.js");
+
+test("worker identities are unique per process and not configured from a stable environment name", () => {
+  const first = createWorkerIdentity();
+  const second = createWorkerIdentity();
+  assert.match(first, /^scanner-[0-9a-f-]{36}$/);
+  assert.match(second, /^scanner-[0-9a-f-]{36}$/);
+  assert.notEqual(first, second);
+});
 
 test("accepts canonical GitHub HTTPS clone URLs", () => {
   assert.equal(validateCloneUrl("github", "https://github.com/acme/app.git"), "https://github.com/acme/app.git");
