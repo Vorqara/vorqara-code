@@ -32,7 +32,7 @@ check.
 - `SCANNER_API_BASE_URL`: API origin; HTTPS required outside localhost.
 - `SCANNER_API_TOKEN`: random secret with at least 32 characters; shared only
   with the API and this worker.
-- `SCANNER_WORKER_ID`: optional stable identifier (generated when omitted).
+- Worker identity: generated uniquely for each worker process at startup. Do not configure or reuse a stable worker ID; a restarted process must not impersonate an earlier lease owner.
 - `SCANNER_POLL_INTERVAL_MS`: optional idle polling delay (2–30 seconds).
 - `SCANNER_GITLAB_BASE_URL`: GitLab HTTPS origin used to validate clone URLs;
   defaults to `https://gitlab.com`. For self-managed GitLab, set it to exactly
@@ -82,3 +82,7 @@ dependency and secret-detection test cases. Verify false-positive handling,
 output limits, resource limits, lease expiry/retry behavior, token redaction,
 provider-origin enforcement and tenant isolation. Do not connect customer
 repositories until this acceptance is complete.
+
+## Subprocess environment isolation
+
+The worker constructs a separate allowlisted environment for each child process. Git checkout receives only the one-job repository credential through `GIT_ASKPASS`; Semgrep, OSV-Scanner and Gitleaks receive runtime essentials (such as `PATH` and locale) but never receive the worker API token, repository access token, Git askpass path, provider OAuth secrets, database URL or cloud credentials. Child processes also receive a per-job empty `HOME` and bounded job temp directory rather than the worker home or host temp paths; Git system/global configuration is disabled. Regression tests cover both environment builders. This is defense in depth: scanner processes still require the deployment-level sandbox and network/resource restrictions described above.
