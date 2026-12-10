@@ -83,10 +83,7 @@ fails, the job is marked failed and no successful result is implied.
 
 ## Lease renewal and failure recovery
 
-A claimed scan starts with a 15-minute lease. The worker renews it every
-60 seconds through the authenticated internal heartbeat endpoint. Renewal is
-accepted only while the job is still running, the lease has not expired, and
-the tenant and worker IDs match. If the API confirms that the lease is no
+A claimed scan starts with a 15-minute lease and receives a unique UUID attempt token generated atomically with the claim. The worker carries this token on heartbeat, failure and result submission. Renewal is accepted only while the job is still running, the lease has not expired, and the tenant, worker ID and attempt token all match. Failure and completion invalidate the token, including during retry backoff, so an old process cannot act on a later attempt. If the API confirms that the lease is no
 longer owned by this worker, or a heartbeat request cannot be confirmed, the
 worker aborts its active scanner subprocess and does not submit results.
 
@@ -103,8 +100,8 @@ reclaimer, which can claim an expired job while attempts remain.
 
 A failure-report response means the report was accepted, not necessarily that
 the job is terminal: attempts one and two are scheduled for retry. Stale
-workers cannot renew, fail or complete a job after its lease expires or is
-reclaimed by another worker.
+workers cannot renew, fail or complete a job after its token is invalidated, its
+lease expires, or the job is reclaimed by another worker.
 
 ## Beta gate
 
