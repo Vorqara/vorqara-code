@@ -1,11 +1,12 @@
 const assert = require("node:assert/strict");
 const { test } = require("node:test");
 const { execFileSync } = require("node:child_process");
-const { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } = require("node:fs");
+const { mkdtempSync, readFileSync, rmSync, writeFileSync } = require("node:fs");
 const { tmpdir } = require("node:os");
 const { join } = require("node:path");
 const { validateCloneUrl } = require("../workers/scanner/dist/checkout.js");
 const { parseGitTreeFileCount } = require("../workers/scanner/dist/checkout-budget.js");
+const { classifyScanFailure } = require("../workers/scanner/dist/failure-codes.js");
 
 test("accepts canonical GitHub HTTPS clone URLs", () => {
   assert.equal(validateCloneUrl("github", "https://github.com/acme/app.git"), "https://github.com/acme/app.git");
@@ -53,6 +54,23 @@ test("rejects unsafe file-count limits", () => {
   assert.throws(() => parseGitTreeFileCount("", Number.POSITIVE_INFINITY));
 });
 
+
+
+test("classifies checkout failures without exposing raw errors", () => {
+  assert.equal(classifyScanFailure(new Error("Repository checkout failed")), "checkout_failed");
+  assert.equal(classifyScanFailure(new Error("Repository checkout failed: partial clone filtering is required")), "checkout_failed");
+  assert.equal(classifyScanFailure(new Error("Repository checkout failed: source tree preflight unavailable")), "checkout_failed");
+});
+
+test("classifies repository size and file-count limits distinctly", () => {
+  assert.equal(classifyScanFailure(new Error("Repository exceeds the scanner file-count limit")), "resource_limit_exceeded");
+  assert.equal(classifyScanFailure(new Error("Repository exceeds the scanner source size limits")), "resource_limit_exceeded");
+});
+
+test("maps unknown and non-Error failures to a generic safe code", () => {
+  assert.equal(classifyScanFailure(new Error("private repository URL and secret")), "scanner_execution_failed");
+  assert.equal(classifyScanFailure("raw repository-controlled error"), "scanner_execution_failed");
+});
 
 test("blobless Git tree enumeration does not materialize repository blobs", (t) => {
   const root = mkdtempSync(join(tmpdir(), "vorqara-git-preflight-"));
