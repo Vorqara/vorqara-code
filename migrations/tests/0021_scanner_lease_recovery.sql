@@ -70,7 +70,7 @@ BEGIN
   IF claimed.job_id IS DISTINCT FROM '96000000-0000-4000-8000-000000000011'::uuid OR claimed.attempts <> 2 OR claimed.attempt_token IS NULL THEN
     RAISE EXCEPTION 'Second worker did not acquire a fenced attempt'; END IF;
   renewed := app.heartbeat_scan_job('96000000-0000-4000-8000-000000000011','10000000-0000-4000-8000-000000000001','gitlab-worker-lease-01',stale_token,900);
-  IF renewed IS DISTINCT FROM FALSE THEN RAISE EXCEPTION 'Stale attempt token renewed a reclaimed lease'; END IF;
+  IF renewed IS DISTINCT FROM FALSE THEN RAISE EXCEPTION 'Stale attempt token renewed a reclaimed lease'; END IF;\n  reported := app.fail_scan_job('96000000-0000-4000-8000-000000000011','10000000-0000-4000-8000-000000000001','gitlab-worker-lease-01',stale_token,'scanner_execution_failed');\n  IF reported IS DISTINCT FROM FALSE THEN RAISE EXCEPTION 'Stale attempt token failed a newer attempt'; END IF;
   reported := app.fail_scan_job('96000000-0000-4000-8000-000000000011','10000000-0000-4000-8000-000000000001','gitlab-worker-lease-02',claimed.attempt_token,'scanner_execution_failed');
   IF reported IS DISTINCT FROM TRUE THEN RAISE EXCEPTION 'Second failure report was rejected'; END IF;
 END $$;
