@@ -1,6 +1,11 @@
 -- 0022: Fence every scan attempt so stale workers cannot mutate a reclaimed job.
 BEGIN;
 ALTER TABLE app.scan_jobs ADD COLUMN lease_token UUID;
+
+-- In-flight pre-migration workers cannot present a fencing token. Give their
+-- leases an unguessable token so they fail closed and are reclaimed at expiry.
+UPDATE app.scan_jobs SET lease_token = gen_random_uuid()
+ WHERE status = 'running' AND lease_expires_at > clock_timestamp();
 DROP FUNCTION app.claim_scan_job(TEXT, INTEGER);
 DROP FUNCTION app.heartbeat_scan_job(UUID, UUID, TEXT, INTEGER);
 DROP FUNCTION app.fail_scan_job(UUID, UUID, TEXT, TEXT);
