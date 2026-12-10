@@ -51,7 +51,9 @@ BEGIN
   IF renewed IS DISTINCT FROM FALSE THEN RAISE EXCEPTION 'Mismatched worker renewed a lease'; END IF;
   reported := app.fail_scan_job('96000000-0000-4000-8000-000000000011','10000000-0000-4000-8000-000000000001','gitlab-worker-lease-01',claimed.attempt_token,'checkout_failed');
   IF reported IS DISTINCT FROM TRUE THEN RAISE EXCEPTION 'Active worker failure report was rejected'; END IF;
-  renewed := app.heartbeat_scan_job('96000000-0000-4000-8000-000000000011','10000000-0000-4000-8000-000000000001','gitlab-worker-lease-01',claimed.attempt_token,900);\n  IF renewed IS DISTINCT FROM FALSE THEN RAISE EXCEPTION 'Failed attempt token remained usable during retry backoff'; END IF;\n  SELECT * INTO current_job FROM app.scan_jobs WHERE id='96000000-0000-4000-8000-000000000011';
+  renewed := app.heartbeat_scan_job('96000000-0000-4000-8000-000000000011','10000000-0000-4000-8000-000000000001','gitlab-worker-lease-01',claimed.attempt_token,900);
+  IF renewed IS DISTINCT FROM FALSE THEN RAISE EXCEPTION 'Failed attempt token remained usable during retry backoff'; END IF;
+  SELECT * INTO current_job FROM app.scan_jobs WHERE id='96000000-0000-4000-8000-000000000011';
   IF current_job.status <> 'running' OR current_job.attempts <> 1 OR current_job.error_code <> 'checkout_failed'
      OR current_job.lease_expires_at <= clock_timestamp() OR current_job.lease_expires_at > clock_timestamp()+interval '31 seconds'
      OR current_job.lease_token IS NOT NULL THEN RAISE EXCEPTION 'First failure did not invalidate the old token and schedule bounded retry'; END IF;
@@ -70,7 +72,9 @@ BEGIN
   IF claimed.job_id IS DISTINCT FROM '96000000-0000-4000-8000-000000000011'::uuid OR claimed.attempts <> 2 OR claimed.attempt_token IS NULL THEN
     RAISE EXCEPTION 'Second worker did not acquire a fenced attempt'; END IF;
   renewed := app.heartbeat_scan_job('96000000-0000-4000-8000-000000000011','10000000-0000-4000-8000-000000000001','gitlab-worker-lease-01',stale_token,900);
-  IF renewed IS DISTINCT FROM FALSE THEN RAISE EXCEPTION 'Stale attempt token renewed a reclaimed lease'; END IF;\n  reported := app.fail_scan_job('96000000-0000-4000-8000-000000000011','10000000-0000-4000-8000-000000000001','gitlab-worker-lease-01',stale_token,'scanner_execution_failed');\n  IF reported IS DISTINCT FROM FALSE THEN RAISE EXCEPTION 'Stale attempt token failed a newer attempt'; END IF;
+  IF renewed IS DISTINCT FROM FALSE THEN RAISE EXCEPTION 'Stale attempt token renewed a reclaimed lease'; END IF;
+  reported := app.fail_scan_job('96000000-0000-4000-8000-000000000011','10000000-0000-4000-8000-000000000001','gitlab-worker-lease-01',stale_token,'scanner_execution_failed');
+  IF reported IS DISTINCT FROM FALSE THEN RAISE EXCEPTION 'Stale attempt token failed a newer attempt'; END IF;
   reported := app.fail_scan_job('96000000-0000-4000-8000-000000000011','10000000-0000-4000-8000-000000000001','gitlab-worker-lease-02',claimed.attempt_token,'scanner_execution_failed');
   IF reported IS DISTINCT FROM TRUE THEN RAISE EXCEPTION 'Second failure report was rejected'; END IF;
 END $$;
