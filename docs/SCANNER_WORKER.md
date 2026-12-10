@@ -32,7 +32,7 @@ check.
 - `SCANNER_API_BASE_URL`: API origin; HTTPS required outside localhost.
 - `SCANNER_API_TOKEN`: random secret with at least 32 characters; shared only
   with the API and this worker.
-- `SCANNER_WORKER_ID`: optional stable identifier (generated when omitted).
+- Worker identity: generated uniquely for each worker process at startup. Do not configure or reuse a stable worker ID; a restarted process must not impersonate an earlier lease owner.
 - `SCANNER_POLL_INTERVAL_MS`: optional idle polling delay (2–30 seconds).
 - `SCANNER_GITLAB_BASE_URL`: GitLab HTTPS origin used to validate clone URLs;
   defaults to `https://gitlab.com`. For self-managed GitLab, set it to exactly
