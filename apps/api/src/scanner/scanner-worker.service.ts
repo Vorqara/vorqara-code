@@ -276,7 +276,7 @@ export class ScannerWorkerService {
         );
       }
       await run(
-        `UPDATE app.scan_jobs SET status = $3, policy_status=$5, worker_id = NULL, lease_expires_at = NULL,
+        `UPDATE app.scan_jobs SET status = $3, policy_status=$5, worker_id = NULL, lease_token = NULL, lease_expires_at = NULL,
            finished_at = now(), error_code = $4 WHERE tenant_id = $1 AND id = $2`,
         [input.tenantId, input.jobId, allCompleted ? "completed" : "failed",
           allCompleted ? null : "scanner_execution_failed", policyStatus],
