@@ -1,6 +1,15 @@
 const assert = require("node:assert/strict");
 const { test } = require("node:test");
 const { validateCloneUrl } = require("../workers/scanner/dist/checkout.js");
+const { createWorkerIdentity } = require("../workers/scanner/dist/worker-identity.js");
+
+test("worker identities are unique per process and not configured from a stable environment name", () => {
+  const first = createWorkerIdentity();
+  const second = createWorkerIdentity();
+  assert.match(first, /^scanner-[0-9a-f-]{36}$/);
+  assert.match(second, /^scanner-[0-9a-f-]{36}$/);
+  assert.notEqual(first, second);
+});
 
 test("accepts canonical GitHub HTTPS clone URLs", () => {
   assert.equal(validateCloneUrl("github", "https://github.com/acme/app.git"), "https://github.com/acme/app.git");
