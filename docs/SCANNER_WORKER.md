@@ -22,10 +22,17 @@ The worker image runs as the unprivileged `node` user. It does not mount the
 Docker socket, receive database credentials, run package manager scripts from
 the scanned repository, or execute repository-provided build/test commands.
 Each checkout is temporary and removed after the job. Symlinks are removed
-before scanning. The worker rejects repositories exceeding 50,000 regular
-files or 512 MiB of checked-out file content. Deployment-level disk and memory
-limits are still required because checkout occurs before this post-clone size
-check.
+before scanning. Checkout requests a shallow, blobless partial fetch and counts
+the immutable Git tree entries before materializing file contents. It fails
+closed if the provider does not support partial-clone filtering, tree metadata
+is malformed, a submodule is present, or the tree exceeds 50,000 files.
+
+The 512 MiB checked-out file-content limit is still enforced after checkout.
+Git's tree entries do not contain blob sizes; asking Git to display blob sizes
+can cause missing blobs in a partial clone to be fetched on demand. Therefore
+this preflight does not claim to enforce the byte limit before transfer.
+Hard disk, network, CPU and wall-clock quotas enforced by the per-scan runtime
+remain mandatory to contain oversized or malicious repositories.
 
 ## Runtime settings
 
@@ -85,9 +92,13 @@ worker aborts its active scanner subprocess and does not submit results.
 
 When checkout or worker execution fails, the worker submits one of a small
 allowlist of error codes; raw exception text, repository contents and tokens
-are not sent as failure metadata. The first two reported failures schedule
-bounded retries (30 seconds, then 60 seconds). The third failed attempt is
-terminal. A hard worker crash is recovered by the existing lease-expiry
+are not sent as failure metadata. Checkout/preflight failures are reported as
+`checkout_failed`, repository file-count or checked-out-size violations as
+`resource_limit_exceeded`, and other failures as `scanner_execution_failed`.
+The classification is deliberately based on safe internal error categories and
+never forwards repository-controlled error text. The first two reported
+failures schedule bounded retries (30 seconds, then 60 seconds). The third
+failed attempt is terminal. A hard worker crash is recovered by the existing lease-expiry
 reclaimer, which can claim an expired job while attempts remain.
 
 A failure-report response means the report was accepted, not necessarily that
