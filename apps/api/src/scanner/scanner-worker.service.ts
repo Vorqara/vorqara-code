@@ -38,17 +38,17 @@ function cleanFinding(value: unknown): FindingInput {
 export class ScannerWorkerService {
   constructor(private readonly db: DatabaseService, private readonly github: GithubAppService, private readonly gitlab: GitlabIntegrationService) {}
 
-  async heartbeat(input: { jobId: string; tenantId: string; workerId: string }) {
+  async heartbeat(input: { jobId: string; tenantId: string; workerId: string; attemptToken: string }) {
     if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(input.jobId) ||
         !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(input.tenantId) ||
         !/^[A-Za-z0-9._:-]{8,128}$/.test(input.workerId)) {
       throw new BadRequestException("Invalid scan heartbeat payload");
     }
-    const renewed = await this.db.heartbeatScanJob(input.jobId, input.tenantId, input.workerId, 900);
+    const renewed = await this.db.heartbeatScanJob(input.jobId, input.tenantId, input.workerId, input.attemptToken, 900);
     return { renewed };
   }
 
-  async fail(input: { jobId: string; tenantId: string; workerId: string; errorCode: string }) {
+  async fail(input: { jobId: string; tenantId: string; workerId: string; attemptToken: string; errorCode: string }) {
     const allowed = [
       "checkout_failed", "scanner_execution_failed", "resource_limit_exceeded",
       "provider_auth_failed", "worker_internal_error", "lease_lost",
@@ -56,10 +56,10 @@ export class ScannerWorkerService {
     if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(input.jobId) ||
         !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(input.tenantId) ||
         !/^[A-Za-z0-9._:-]{8,128}$/.test(input.workerId) ||
-        !allowed.includes(input.errorCode)) {
+        !allowed.includes(input.errorCode) || !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(input.attemptToken)) {
       throw new BadRequestException("Invalid scan failure payload");
     }
-    const reported = await this.db.failScanJob(input.jobId, input.tenantId, input.workerId, input.errorCode);
+    const reported = await this.db.failScanJob(input.jobId, input.tenantId, input.workerId, input.attemptToken, input.errorCode);
     return { reported };
   }
 
@@ -82,7 +82,7 @@ export class ScannerWorkerService {
     } catch {
       // The row is already leased. Report a safe, non-secret failure code so
       // it can be retried after bounded backoff or marked terminal at attempt 3.
-      await this.db.failScanJob(String(job.job_id), String(job.tenant_id), workerId, "provider_auth_failed").catch(() => false);
+      await this.db.failScanJob(String(job.job_id), String(job.tenant_id), workerId, String(job.attempt_token), "provider_auth_failed").catch(() => false);
       throw new BadRequestException("Repository credentials could not be issued for this scan");
     }
     return {
@@ -92,16 +92,16 @@ export class ScannerWorkerService {
         cloneUrl: String(job.clone_url),
         owner: String(job.owner_login), name: String(job.repository_name),
         defaultBranch: job.default_branch ? String(job.default_branch) : null,
-        requestedRef: String(job.requested_ref), attempts: Number(job.attempts),
+        requestedRef: String(job.requested_ref), attempts: Number(job.attempts), attemptToken: String(job.attempt_token),
       },
       repositoryToken,
     };
   }
 
-  async complete(input: { jobId: string; tenantId: string; workerId: string; tools: ToolResult[] }) {
+  async complete(input: { jobId: string; tenantId: string; workerId: string; attemptToken: string; tools: ToolResult[] }) {
     if (!/^[0-9a-f-]{36}$/i.test(input.jobId) || !/^[0-9a-f-]{36}$/i.test(input.tenantId) ||
         !/^[A-Za-z0-9._:-]{8,128}$/.test(input.workerId) ||
-        !Array.isArray(input.tools) || input.tools.length !== TOOLS.length) {
+        !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(input.attemptToken) || !Array.isArray(input.tools) || input.tools.length !== TOOLS.length) {
       throw new BadRequestException("Invalid scan completion payload");
     }
     const seen = new Set<string>();
