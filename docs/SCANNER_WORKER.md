@@ -92,9 +92,13 @@ worker aborts its active scanner subprocess and does not submit results.
 
 When checkout or worker execution fails, the worker submits one of a small
 allowlist of error codes; raw exception text, repository contents and tokens
-are not sent as failure metadata. The first two reported failures schedule
-bounded retries (30 seconds, then 60 seconds). The third failed attempt is
-terminal. A hard worker crash is recovered by the existing lease-expiry
+are not sent as failure metadata. Checkout/preflight failures are reported as
+`checkout_failed`, repository file-count or checked-out-size violations as
+`resource_limit_exceeded`, and other failures as `scanner_execution_failed`.
+The classification is deliberately based on safe internal error categories and
+never forwards repository-controlled error text. The first two reported
+failures schedule bounded retries (30 seconds, then 60 seconds). The third
+failed attempt is terminal. A hard worker crash is recovered by the existing lease-expiry
 reclaimer, which can claim an expired job while attempts remain.
 
 A failure-report response means the report was accepted, not necessarily that
