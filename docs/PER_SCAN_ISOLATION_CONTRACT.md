@@ -64,7 +64,7 @@ A candidate runtime is acceptable only if all requirements below can be demonstr
 
 ### 3.5 Lifecycle and stale-worker safety
 - Every attempt has a unique attempt identifier and lease owner.
-- Heartbeats renew only a live lease for the matching tenant, job, attempt and worker.
+- Heartbeats currently renew a live lease for the matching tenant, job and process-unique worker identity. **A distinct per-attempt fencing token is not yet implemented**; add it to the claim response and require it on heartbeat, failure and result submission before claiming full stale-attempt fencing.
 - Lease loss or cancellation stops the workload and prevents result submission.
 - A stale worker cannot overwrite results or mark a newer attempt complete.
 - Orchestrator restart recovery reconciles abandoned workloads and removes orphaned execution environments.
