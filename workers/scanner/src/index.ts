@@ -22,7 +22,7 @@ const MAX_BUFFER = 32 * 1024 * 1024;
 type ToolName = "semgrep" | "osv-scanner" | "gitleaks";
 type Finding = import("./normalizers.js").Finding;
 type ToolResult = { tool: ToolName; status: "completed" | "failed"; findings: Finding[] };
-type Job = { id: string; tenantId: string; provider: "github" | "gitlab"; cloneUrl: string; owner: string; name: string; requestedRef: string; attempts: number };
+type Job = { id: string; tenantId: string; provider: "github" | "gitlab"; cloneUrl: string; owner: string; name: string; requestedRef: string; attempts: number; attemptToken: string };
 
 function required(name: string): string {
   const value = process.env[name];
@@ -158,7 +158,7 @@ async function processJob(job: Job, repositoryToken: string, signal: AbortSignal
     }
     if (signal.aborted) throw new Error("Scanner lease lost");
     await api("/api/internal/scanner/jobs/complete", {
-      jobId: job.id, tenantId: job.tenantId, workerId: WORKER_ID, tools: results,
+      jobId: job.id, tenantId: job.tenantId, workerId: WORKER_ID, attemptToken: job.attemptToken, tools: results,
     });
   } finally {
     await rm(root, { recursive: true, force: true, maxRetries: 3 });
@@ -194,7 +194,7 @@ async function main() {
         if (!controller.signal.aborted) {
           const errorCode = classifyScanFailure(error);
           await api("/api/internal/scanner/jobs/fail", {
-            jobId: job.id, tenantId: job.tenantId, workerId: WORKER_ID, errorCode,
+            jobId: job.id, tenantId: job.tenantId, workerId: WORKER_ID, attemptToken: job.attemptToken, errorCode,
           }).catch(() => undefined);
         }
         console.error("Scanner job failed; lease recovery will handle retry or terminal failure.");
