@@ -51,3 +51,13 @@ test("Git checkout receives isolated config paths and only its one-job repositor
     assert.equal(env[key], undefined, key + " must not reach Git checkout");
   }
 });
+
+
+test("scanner worker identities are unique for each process lifetime", async () => {
+  const { createWorkerIdentity } = await import("../workers/scanner/dist/worker-identity.js");
+  const first = createWorkerIdentity();
+  const second = createWorkerIdentity();
+  assert.match(first, /^scanner-[0-9a-f-]{36}$/);
+  assert.match(second, /^scanner-[0-9a-f-]{36}$/);
+  assert.notEqual(first, second);
+});
