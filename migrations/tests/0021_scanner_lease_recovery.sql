@@ -40,80 +40,43 @@ SELECT '96000000-0000-4000-8000-000000000011',
 SET ROLE vorqara_app;
 SELECT set_config('app.current_identity_id','20000000-0000-4000-8000-000000000001',false);
 SELECT set_config('app.current_tenant_id','10000000-0000-4000-8000-000000000001',false);
-
 DO $$
-DECLARE renewed BOOLEAN; reported BOOLEAN; attempt UUID; current_job app.scan_jobs%ROWTYPE;
+DECLARE claimed RECORD; renewed BOOLEAN; reported BOOLEAN; current_job app.scan_jobs%ROWTYPE;
 BEGIN
-  PERFORM app.claim_scan_job('gitlab-worker-lease-01', attempt, 900);
-  SELECT lease_token INTO attempt FROM app.scan_jobs WHERE id='96000000-0000-4000-8000-000000000011';
-  renewed := app.heartbeat_scan_job(
-    '96000000-0000-4000-8000-000000000011',
-    '10000000-0000-4000-8000-000000000001',
-    'gitlab-worker-lease-01', claimed.attempt_token, 900
-  );
+  SELECT * INTO claimed FROM app.claim_scan_job('gitlab-worker-lease-01', 900);
+  IF claimed.job_id IS NULL OR claimed.attempt_token IS NULL THEN RAISE EXCEPTION 'First attempt was not fenced'; END IF;
+  renewed := app.heartbeat_scan_job('96000000-0000-4000-8000-000000000011','10000000-0000-4000-8000-000000000001','gitlab-worker-lease-01',claimed.attempt_token,900);
   IF renewed IS DISTINCT FROM TRUE THEN RAISE EXCEPTION 'Active worker heartbeat was rejected'; END IF;
-
-  renewed := app.heartbeat_scan_job(
-    '96000000-0000-4000-8000-000000000011',
-    '10000000-0000-4000-8000-000000000001',
-    'gitlab-worker-stale-01', attempt, 900
-  );
+  renewed := app.heartbeat_scan_job('96000000-0000-4000-8000-000000000011','10000000-0000-4000-8000-000000000001','gitlab-worker-stale-01',claimed.attempt_token,900);
   IF renewed IS DISTINCT FROM FALSE THEN RAISE EXCEPTION 'Mismatched worker renewed a lease'; END IF;
-
-  reported := app.fail_scan_job(
-    '96000000-0000-4000-8000-000000000011',
-    '10000000-0000-4000-8000-000000000001',
-    'gitlab-worker-lease-01', attempt, 'checkout_failed'
-  );
+  reported := app.fail_scan_job('96000000-0000-4000-8000-000000000011','10000000-0000-4000-8000-000000000001','gitlab-worker-lease-01',claimed.attempt_token,'checkout_failed');
   IF reported IS DISTINCT FROM TRUE THEN RAISE EXCEPTION 'Active worker failure report was rejected'; END IF;
-
-  SELECT * INTO current_job FROM app.scan_jobs
-   WHERE id='96000000-0000-4000-8000-000000000011';
-  IF current_job.status <> 'running' OR current_job.attempts <> 1
-     OR current_job.error_code <> 'checkout_failed'
-     OR current_job.lease_expires_at <= clock_timestamp()
-     OR current_job.lease_expires_at > clock_timestamp() + interval '31 seconds' THEN
-    RAISE EXCEPTION 'First failure did not schedule the expected bounded retry';
-  END IF;
-END
-$$;
+  SELECT * INTO current_job FROM app.scan_jobs WHERE id='96000000-0000-4000-8000-000000000011';
+  IF current_job.status <> 'running' OR current_job.attempts <> 1 OR current_job.error_code <> 'checkout_failed'
+     OR current_job.lease_expires_at <= clock_timestamp() OR current_job.lease_expires_at > clock_timestamp()+interval '31 seconds'
+     OR current_job.lease_token IS NULL THEN RAISE EXCEPTION 'First failure did not schedule bounded retry with token'; END IF;
+END $$;
 RESET ROLE;
 
--- Simulate the backoff elapsing; a different worker must acquire attempt two.
-UPDATE app.scan_jobs SET lease_expires_at = clock_timestamp() - interval '1 second'
- WHERE id='96000000-0000-4000-8000-000000000011';
+UPDATE app.scan_jobs SET lease_expires_at=clock_timestamp()-interval '1 second' WHERE id='96000000-0000-4000-8000-000000000011';
 
 SET ROLE vorqara_app;
 SELECT set_config('app.current_identity_id','20000000-0000-4000-8000-000000000001',false);
 SELECT set_config('app.current_tenant_id','10000000-0000-4000-8000-000000000001',false);
 DO $$
-DECLARE claimed RECORD; reported BOOLEAN; renewed BOOLEAN;
+DECLARE claimed RECORD; reported BOOLEAN; renewed BOOLEAN; stale_token UUID := '70000000-0000-4000-8000-000000000001';
 BEGIN
-  SELECT * INTO claimed FROM app.claim_scan_job('gitlab-worker-lease-02', 900);
-  IF claimed.job_id IS DISTINCT FROM '96000000-0000-4000-8000-000000000011'::uuid
-     OR claimed.attempts <> 2 OR claimed.attempt_token IS NULL THEN
-    RAISE EXCEPTION 'Second worker did not reclaim the failed attempt';
-  END IF;
-
-  renewed := app.heartbeat_scan_job(
-    '96000000-0000-4000-8000-000000000011',
-    '10000000-0000-4000-8000-000000000001',
-    'gitlab-worker-lease-01', 900
-  );
-  IF renewed IS DISTINCT FROM FALSE THEN RAISE EXCEPTION 'Stale worker renewed a reclaimed lease'; END IF;
-
-  reported := app.fail_scan_job(
-    '96000000-0000-4000-8000-000000000011',
-    '10000000-0000-4000-8000-000000000001',
-    'gitlab-worker-lease-02', claimed.attempt_token, 'scanner_execution_failed'
-  );
+  SELECT * INTO claimed FROM app.claim_scan_job('gitlab-worker-lease-02',900);
+  IF claimed.job_id IS DISTINCT FROM '96000000-0000-4000-8000-000000000011'::uuid OR claimed.attempts <> 2 OR claimed.attempt_token IS NULL THEN
+    RAISE EXCEPTION 'Second worker did not acquire a fenced attempt'; END IF;
+  renewed := app.heartbeat_scan_job('96000000-0000-4000-8000-000000000011','10000000-0000-4000-8000-000000000001','gitlab-worker-lease-01',stale_token,900);
+  IF renewed IS DISTINCT FROM FALSE THEN RAISE EXCEPTION 'Stale attempt token renewed a reclaimed lease'; END IF;
+  reported := app.fail_scan_job('96000000-0000-4000-8000-000000000011','10000000-0000-4000-8000-000000000001','gitlab-worker-lease-02',claimed.attempt_token,'scanner_execution_failed');
   IF reported IS DISTINCT FROM TRUE THEN RAISE EXCEPTION 'Second failure report was rejected'; END IF;
-END
-$$;
+END $$;
 RESET ROLE;
 
-UPDATE app.scan_jobs SET lease_expires_at = clock_timestamp() - interval '1 second'
- WHERE id='96000000-0000-4000-8000-000000000011';
+UPDATE app.scan_jobs SET lease_expires_at=clock_timestamp()-interval '1 second' WHERE id='96000000-0000-4000-8000-000000000011';
 
 SET ROLE vorqara_app;
 SELECT set_config('app.current_identity_id','20000000-0000-4000-8000-000000000001',false);
@@ -121,25 +84,14 @@ SELECT set_config('app.current_tenant_id','10000000-0000-4000-8000-000000000001'
 DO $$
 DECLARE claimed RECORD; reported BOOLEAN; current_job app.scan_jobs%ROWTYPE;
 BEGIN
-  SELECT * INTO claimed FROM app.claim_scan_job('gitlab-worker-lease-03', 900);
-  IF claimed.job_id IS DISTINCT FROM '96000000-0000-4000-8000-000000000011'::uuid
-     OR claimed.attempts <> 3 OR claimed.attempt_token IS NULL THEN
-    RAISE EXCEPTION 'Third worker did not acquire the final attempt';
-  END IF;
-  reported := app.fail_scan_job(
-    '96000000-0000-4000-8000-000000000011',
-    '10000000-0000-4000-8000-000000000001',
-    'gitlab-worker-lease-03', claimed.attempt_token, 'scanner_execution_failed'
-  );
+  SELECT * INTO claimed FROM app.claim_scan_job('gitlab-worker-lease-03',900);
+  IF claimed.job_id IS DISTINCT FROM '96000000-0000-4000-8000-000000000011'::uuid OR claimed.attempts <> 3 OR claimed.attempt_token IS NULL THEN
+    RAISE EXCEPTION 'Third worker did not acquire final fenced attempt'; END IF;
+  reported := app.fail_scan_job('96000000-0000-4000-8000-000000000011','10000000-0000-4000-8000-000000000001','gitlab-worker-lease-03',claimed.attempt_token,'scanner_execution_failed');
   IF reported IS DISTINCT FROM TRUE THEN RAISE EXCEPTION 'Terminal failure report was rejected'; END IF;
-  SELECT * INTO current_job FROM app.scan_jobs
-   WHERE id='96000000-0000-4000-8000-000000000011';
-  IF current_job.status <> 'failed' OR current_job.worker_id IS NOT NULL
-     OR current_job.lease_expires_at IS NOT NULL OR current_job.lease_token IS NOT NULL OR current_job.finished_at IS NULL THEN
-    RAISE EXCEPTION 'Third failure did not mark the job terminal';
-  END IF;
-END
-$$;
+  SELECT * INTO current_job FROM app.scan_jobs WHERE id='96000000-0000-4000-8000-000000000011';
+  IF current_job.status <> 'failed' OR current_job.worker_id IS NOT NULL OR current_job.lease_expires_at IS NOT NULL
+     OR current_job.lease_token IS NOT NULL OR current_job.finished_at IS NULL THEN RAISE EXCEPTION 'Third failure did not mark job terminal'; END IF;
+END $$;
 RESET ROLE;
-
 ROLLBACK;
