@@ -3,8 +3,8 @@ import { promisify } from "node:util";
 import { mkdtemp, readFile, readdir, rm, stat, unlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { randomUUID } from "node:crypto";
 import { normalizeGitleaks, normalizeOsv, normalizeSemgrep } from "./normalizers.js";
+import { createWorkerIdentity } from "./worker-identity.js";
 import { validateCloneUrl } from "./checkout.js";
 
 const execFile = promisify(execFileCallback);
@@ -12,7 +12,7 @@ const API_BASE = required("SCANNER_API_BASE_URL").replace(/\/$/, "");
 const API_TOKEN = required("SCANNER_API_TOKEN");
 if (API_TOKEN.length < 32) throw new Error("SCANNER_API_TOKEN must contain at least 32 characters");
 // A process-unique identity prevents a restarted or duplicate worker from impersonating an older lease owner.
-const WORKER_ID = `scanner-${randomUUID()}`;
+const WORKER_ID = createWorkerIdentity();
 const POLL_MS = Math.max(2000, Math.min(30000, Number(process.env.SCANNER_POLL_INTERVAL_MS || 5000)));
 const MAX_BUFFER = 32 * 1024 * 1024;
 
