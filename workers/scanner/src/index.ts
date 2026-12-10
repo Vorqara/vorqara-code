@@ -7,6 +7,7 @@ import { randomUUID } from "node:crypto";
 import { normalizeGitleaks, normalizeOsv, normalizeSemgrep } from "./normalizers.js";
 import { validateCloneUrl } from "./checkout.js";
 import { parseGitTreeFileCount } from "./checkout-budget.js";
+import { classifyScanFailure } from "./failure-codes.js";
 
 const execFile = promisify(execFileCallback);
 const API_BASE = required("SCANNER_API_BASE_URL").replace(/\/$/, "");
@@ -187,8 +188,7 @@ async function main() {
         await processJob(job, claimed.repositoryToken, controller.signal);
       } catch (error) {
         if (!controller.signal.aborted) {
-          const errorCode = error instanceof Error && error.message === "Repository checkout failed"
-            ? "checkout_failed" : "scanner_execution_failed";
+          const errorCode = classifyScanFailure(error);
           await api("/api/internal/scanner/jobs/fail", {
             jobId: job.id, tenantId: job.tenantId, workerId: WORKER_ID, errorCode,
           }).catch(() => undefined);
