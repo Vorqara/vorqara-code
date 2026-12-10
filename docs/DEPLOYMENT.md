@@ -67,7 +67,7 @@ docker build -f infrastructure/scanner.Dockerfile -t vorqara-code-scanner .
 Run as a background worker with:
 
 - No inbound ports or public ingress.
-- A dedicated service identity and `SCANNER_API_TOKEN`.
+- A dedicated service identity and `SCANNER_API_TOKEN`. The worker generates a unique lease identity at process startup; do not configure or reuse a stable `SCANNER_WORKER_ID`.
 - `SCANNER_API_BASE_URL` set to the matching API environment.
 - `SCANNER_GITLAB_BASE_URL` set to the exact GitLab HTTPS origin when self-managed GitLab is used.
 - CPU, memory, process, disk, temporary-storage and wall-clock limits.
