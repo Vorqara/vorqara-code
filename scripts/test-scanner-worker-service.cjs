@@ -6,6 +6,7 @@ const { ScannerInternalController } = require("../apps/api/dist/scanner/scanner-
 const jobId = "30000000-0000-4000-8000-000000000001";
 const tenantId = "10000000-0000-4000-8000-000000000001";
 const workerId = "scanner-test-0001";
+const attemptToken = "70000000-0000-4000-8000-000000000001";
 
 function fixture(overrides = {}) {
   const statements = [];
@@ -13,6 +14,7 @@ function fixture(overrides = {}) {
     id: jobId, tenant_id: tenantId, repository_id: "50000000-0000-4000-8000-000000000001",
     requested_by: "20000000-0000-4000-8000-000000000001",
     worker_id: workerId,
+    lease_token: attemptToken,
     lease_expires_at: new Date(Date.now() + 60_000),
     status: "running",
     ...overrides,
@@ -47,10 +49,11 @@ test("claim validates worker identity and returns only the leased job token", as
     return { job_id: jobId, tenant_id: tenantId, repository_id: "repo-1", provider: "github",
       github_repository_id: "github-repo-id", gitlab_project_id: null, gitlab_connection_id: null,
       clone_url: "https://github.com/example/app.git", owner_login: "example", repository_name: "app",
-      default_branch: "main", requested_ref: "main", attempts: 1, installation_id: 900001 };
+      default_branch: "main", requested_ref: "main", attempts: 1, attempt_token: attemptToken, installation_id: 900001 };
   };
   const result = await service.claim(workerId);
   assert.equal(result.job.id, jobId);
+  assert.equal(result.job.attemptToken, attemptToken);
   assert.equal(result.repositoryToken, "ephemeral-installation-token");
   assert.equal(result.job.provider, "github");
   assert.equal(result.job.cloneUrl, "https://github.com/example/app.git");
@@ -65,7 +68,7 @@ test("provider credential failure is reported against the claimed worker lease",
     github_repository_id: "github-repo-id", gitlab_project_id: null, gitlab_connection_id: null,
     clone_url: "https://github.com/example/app.git", owner_login: "example",
     repository_name: "app", default_branch: "main", requested_ref: "main",
-    attempts: 1, installation_id: 900001,
+    attempts: 1, attempt_token: attemptToken, installation_id: 900001,
   });
   github.createInstallationAccessToken = async () => { throw new Error("provider secret must not be returned"); };
   let report;
@@ -74,7 +77,7 @@ test("provider credential failure is reported against the claimed worker lease",
     () => service.claim(workerId),
     (error) => error.status === 400 && !error.message.includes("provider secret"),
   );
-  assert.deepEqual(report, [jobId, tenantId, workerId, "provider_auth_failed"]);
+  assert.deepEqual(report, [jobId, tenantId, workerId, attemptToken, "provider_auth_failed"]);
 });
 
 test("GitLab claims resolve the tenant-scoped OAuth token just in time", async () => {
@@ -90,7 +93,7 @@ test("GitLab claims resolve the tenant-scoped OAuth token just in time", async (
     gitlab_connection_id: "gitlab-connection-id",
     clone_url: "https://gitlab.com/group/subgroup/app.git",
     owner_login: "group", repository_name: "app", default_branch: "main",
-    requested_ref: "main", attempts: 1, installation_id: null,
+    requested_ref: "main", attempts: 1, attempt_token: attemptToken, installation_id: null,
   });
   const result = await service.claim(workerId);
   assert.deepEqual(requested, { tenant: tenantId, connection: "gitlab-connection-id" });
@@ -105,8 +108,8 @@ test("heartbeat renews only a valid job, tenant and worker lease", async () => {
   const { service, db } = fixture();
   let args;
   db.heartbeatScanJob = async (...values) => { args = values; return true; };
-  assert.deepEqual(await service.heartbeat({ jobId, tenantId, workerId }), { renewed: true });
-  assert.deepEqual(args, [jobId, tenantId, workerId, 900]);
+  assert.deepEqual(await service.heartbeat({ jobId, tenantId, workerId, attemptToken }), { renewed: true });
+  assert.deepEqual(args, [jobId, tenantId, workerId, attemptToken, 900]);
   await assert.rejects(
     () => service.heartbeat({ jobId: "invalid", tenantId, workerId }),
     (error) => error.status === 400,
@@ -117,17 +120,17 @@ test("failure reports accept only safe error codes and delegate the active lease
   const { service, db } = fixture();
   let args;
   db.failScanJob = async (...values) => { args = values; return true; };
-  assert.deepEqual(await service.fail({ jobId, tenantId, workerId, errorCode: "checkout_failed" }), { reported: true });
-  assert.deepEqual(args, [jobId, tenantId, workerId, "checkout_failed"]);
+  assert.deepEqual(await service.fail({ jobId, tenantId, workerId, attemptToken, errorCode: "checkout_failed" }), { reported: true });
+  assert.deepEqual(args, [jobId, tenantId, workerId, attemptToken, "checkout_failed"]);
   await assert.rejects(
-    () => service.fail({ jobId, tenantId, workerId, errorCode: "raw-secret-in-error" }),
+    () => service.fail({ jobId, tenantId, workerId, attemptToken, errorCode: "raw-secret-in-error" }),
     (error) => error.status === 400,
   );
 });
 
 test("completion stores normalized results and marks the leased job completed", async () => {
   const { service, statements } = fixture();
-  const result = await service.complete({ jobId, tenantId, workerId, tools: results });
+  const result = await service.complete({ jobId, tenantId, workerId, attemptToken, tools: results });
   assert.deepEqual(result, { accepted: true, tenantId });
   assert.equal(statements.filter((entry) => entry.sql.includes("INSERT INTO app.scans")).length, 3);
   assert.equal(statements.filter((entry) => entry.sql.includes("INSERT INTO app.findings")).length, 1);
@@ -185,8 +188,8 @@ test("internal scanner routes require the configured bearer credential", async (
     { workerId },
   );
   assert.deepEqual(result, { job: null });
-  assert.deepEqual(await controller.heartbeat({ headers: { authorization: `Bearer ${process.env.SCANNER_API_TOKEN}` } }, { jobId, tenantId, workerId }), { renewed: true });
-  assert.deepEqual(await controller.fail({ headers: { authorization: `Bearer ${process.env.SCANNER_API_TOKEN}` } }, { jobId, tenantId, workerId, errorCode: "checkout_failed" }), { reported: true });
+  assert.deepEqual(await controller.heartbeat({ headers: { authorization: `Bearer ${process.env.SCANNER_API_TOKEN}` } }, { jobId, tenantId, workerId, attemptToken }), { renewed: true });
+  assert.deepEqual(await controller.fail({ headers: { authorization: `Bearer ${process.env.SCANNER_API_TOKEN}` } }, { jobId, tenantId, workerId, attemptToken, errorCode: "checkout_failed" }), { reported: true });
 });
 
 test("completion evaluates enabled workspace policy and fails the gate for threshold findings", async () => {
