@@ -179,7 +179,7 @@ async function main() {
       const controller = new AbortController();
       const heartbeatTimer = setInterval(() => {
         void api<{ renewed: boolean }>("/api/internal/scanner/jobs/heartbeat", {
-          jobId: job.id, tenantId: job.tenantId, workerId: WORKER_ID,
+          jobId: job.id, tenantId: job.tenantId, workerId: WORKER_ID, attemptToken: job.attemptToken,
         }).then((result) => {
           if (!result.renewed) controller.abort();
         }).catch(() => {
