@@ -10,6 +10,7 @@ on:
       - "security/**"
       - "audit/**"
       - "reliability/**"
+      - "integration/**"
   pull_request:
     branches:
       - main
