@@ -149,6 +149,11 @@ test("completion rejects expired or mismatched worker leases", async () => {
     () => mismatched.service.complete({ jobId, tenantId, workerId, attemptToken, tools: results }),
     (error) => error.status === 409,
   );
+  const staleAttempt = fixture({ lease_token: "70000000-0000-4000-8000-000000000002" });
+  await assert.rejects(
+    () => staleAttempt.service.complete({ jobId, tenantId, workerId, attemptToken, tools: results }),
+    (error) => error.status === 409,
+  );
 });
 
 test("completion rejects path traversal, duplicate tools and incomplete tool sets", async () => {
