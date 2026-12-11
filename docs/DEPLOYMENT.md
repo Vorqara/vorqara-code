@@ -90,7 +90,6 @@ docker run -d --name vorqara-code-scanner \
   --network scanner-egress \
   --env SCANNER_API_BASE_URL \
   --env SCANNER_API_TOKEN \
-  --env SCANNER_WORKER_ID \
   --env HOME=/tmp --env TMPDIR=/tmp \
   vorqara-code-scanner:staging
 ```
