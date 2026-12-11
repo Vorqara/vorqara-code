@@ -21,7 +21,11 @@ This tracker is the working release gate for the MVP. A feature is complete only
 | Webhooks and scheduled scans | GitHub webhook lifecycle exists; GitLab webhook and scheduled scan path not evidenced | Partial | Signature verification, replay/dedupe, safe enqueue, scheduled scan policy and tests |
 | Operational readiness | CI workflow passes; deployment runtime not selected | Not ready | Observability, alerts, backup/restore, incident runbooks, staging drills and independent security review |
 
-## Critical scanner isolation gate\n\nThe current worker is not per-scan isolated. Do not connect customer repositories or enable external scanning until each scan runs in a disposable security boundary and adversarial tests demonstrate filesystem, process, network, credential and resource isolation. File-count preflight does not enforce aggregate blob bytes before materialization; runtime disk/network/time quotas remain mandatory.\n\n## Agreed initial scanner coverage
+## Critical scanner isolation gate
+
+The current worker is not per-scan isolated. Do not connect customer repositories or enable external scanning until each scan runs in a disposable security boundary and adversarial tests demonstrate filesystem, process, network, credential and resource isolation. File-count preflight does not enforce aggregate blob bytes before materialization; runtime disk/network/time quotas remain mandatory.
+
+## Agreed initial scanner coverage
 
 - SAST: Semgrep.
 - SCA: OSV-Scanner.
