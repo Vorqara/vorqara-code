@@ -45,6 +45,7 @@ DECLARE claimed RECORD; renewed BOOLEAN; reported BOOLEAN; current_job app.scan_
 BEGIN
   SELECT * INTO claimed FROM app.claim_scan_job('gitlab-worker-lease-01', 900);
   IF claimed.job_id IS NULL OR claimed.attempt_token IS NULL THEN RAISE EXCEPTION 'First attempt was not fenced'; END IF;
+  PERFORM set_config('test.first_attempt_token',claimed.attempt_token::text,false);
   renewed := app.heartbeat_scan_job('96000000-0000-4000-8000-000000000011','10000000-0000-4000-8000-000000000001','gitlab-worker-lease-01',claimed.attempt_token,900);
   IF renewed IS DISTINCT FROM TRUE THEN RAISE EXCEPTION 'Active worker heartbeat was rejected'; END IF;
   renewed := app.heartbeat_scan_job('96000000-0000-4000-8000-000000000011','10000000-0000-4000-8000-000000000001','gitlab-worker-stale-01',claimed.attempt_token,900);
@@ -66,10 +67,10 @@ SET ROLE vorqara_app;
 SELECT set_config('app.current_identity_id','20000000-0000-4000-8000-000000000001',false);
 SELECT set_config('app.current_tenant_id','10000000-0000-4000-8000-000000000001',false);
 DO $$
-DECLARE claimed RECORD; reported BOOLEAN; renewed BOOLEAN; stale_token UUID := '70000000-0000-4000-8000-000000000001';
+DECLARE claimed RECORD; reported BOOLEAN; renewed BOOLEAN; stale_token UUID := current_setting('test.first_attempt_token')::uuid;
 BEGIN
   SELECT * INTO claimed FROM app.claim_scan_job('gitlab-worker-lease-02',900);
-  IF claimed.job_id IS DISTINCT FROM '96000000-0000-4000-8000-000000000011'::uuid OR claimed.attempts <> 2 OR claimed.attempt_token IS NULL THEN
+  IF claimed.job_id IS DISTINCT FROM '96000000-0000-4000-8000-000000000011'::uuid OR claimed.attempts <> 2 OR claimed.attempt_token IS NULL OR claimed.attempt_token = stale_token THEN
     RAISE EXCEPTION 'Second worker did not acquire a fenced attempt'; END IF;
   renewed := app.heartbeat_scan_job('96000000-0000-4000-8000-000000000011','10000000-0000-4000-8000-000000000001','gitlab-worker-lease-01',stale_token,900);
   IF renewed IS DISTINCT FROM FALSE THEN RAISE EXCEPTION 'Stale attempt token renewed a reclaimed lease'; END IF;
