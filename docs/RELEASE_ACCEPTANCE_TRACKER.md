@@ -9,7 +9,7 @@ This tracker is the working release gate for the MVP. A feature is complete only
 | Workspace identity, membership and RBAC | Email OTP, workspace selection, owner/admin/member/viewer checks | Implemented; expand test coverage | Invite/member lifecycle, role matrix, cross-tenant negative tests |
 | GitHub integration | App onboarding, installation verification, inventory, webhook lifecycle | Implemented; provider verification pending | Dedicated test organisation, install/uninstall/suspend/webhook replay tests |
 | GitLab integration | OAuth PKCE, encrypted token storage/rotation, project inventory | Partial | Provider-neutral scan queue, secure checkout, webhook lifecycle, live OAuth test |
-| Isolated scanner execution | Provider-aware GitHub/GitLab checkout, short-lived repository credentials, pinned Semgrep/OSV-Scanner/Gitleaks image and controlled fixtures | Implemented in code; staging acceptance pending | Runtime CPU/memory/disk/process/egress isolation, real API-worker integration, lease expiry/retry and recovery tests |
+| Scanner execution and per-scan isolation | Provider-aware GitHub/GitLab checkout, short-lived repository credentials, pinned scanner tools, subprocess environment allowlisting, per-attempt UUID lease fencing, heartbeat/recovery and pre-checkout file-count check | **Not isolated; external scans blocked.** Current scanners execute in a shared long-lived worker container. The worker image and process allowlisting are defense in depth, not a per-scan security boundary. | Implement disposable per-scan sandbox with no host mounts/socket, isolated filesystem/UID, strict CPU/memory/disk/PID/wall-clock quotas, deny-by-default egress, credential brokering outside scanner process, teardown verification, adversarial cross-job tests and staging acceptance. Follow the staged design in `SCANNER_SANDBOX_IMPLEMENTATION_PLAN.md`. |
 | Normalized findings | Scanner-specific normalizers, canonical tenant/repository/tool finding identity, per-scan observations, reopen/resolve reconciliation, triage and audit events | Implemented in code; database/staging acceptance pending | Focused lifecycle database integration tests, cross-provider regression tests and staging verification |
 | Rescans | Authenticated GitHub rescan path remains available; provider-neutral scan admission supports GitLab first-run scans. Canonical finding lifecycle now supports stable identity, reopen on reappearance and resolution after successful complete results, with audit events. | Partial | Confirm GitLab rescan UX/API, focused lifecycle database integration tests and end-to-end staging verification |
 | Finding exceptions/suppressions | Not evidenced in current implementation | Not implemented | Justification, expiry, approval, audit, policy interaction |
@@ -20,6 +20,10 @@ This tracker is the working release gate for the MVP. A feature is complete only
 | CI/CD developer feedback | Policy data exists; provider pipeline adapters not evidenced | Not implemented | GitHub and GitLab checks/status integration and real pipeline acceptance tests |
 | Webhooks and scheduled scans | GitHub webhook lifecycle exists; GitLab webhook and scheduled scan path not evidenced | Partial | Signature verification, replay/dedupe, safe enqueue, scheduled scan policy and tests |
 | Operational readiness | CI workflow passes; deployment runtime not selected | Not ready | Observability, alerts, backup/restore, incident runbooks, staging drills and independent security review |
+
+## Critical scanner isolation gate
+
+The current worker is not per-scan isolated. Do not connect customer repositories or enable external scanning until each scan runs in a disposable security boundary and adversarial tests demonstrate filesystem, process, network, credential and resource isolation. File-count preflight does not enforce aggregate blob bytes before materialization; runtime disk/network/time quotas remain mandatory.
 
 ## Agreed initial scanner coverage
 
