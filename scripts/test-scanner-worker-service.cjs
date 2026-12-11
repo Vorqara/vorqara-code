@@ -111,7 +111,11 @@ test("heartbeat renews only a valid job, tenant and worker lease", async () => {
   assert.deepEqual(await service.heartbeat({ jobId, tenantId, workerId, attemptToken }), { renewed: true });
   assert.deepEqual(args, [jobId, tenantId, workerId, attemptToken, 900]);
   await assert.rejects(
-    () => service.heartbeat({ jobId: "invalid", tenantId, workerId }),
+    () => service.heartbeat({ jobId: "invalid", tenantId, workerId, attemptToken }),
+    (error) => error.status === 400,
+  );
+  await assert.rejects(
+    () => service.heartbeat({ jobId, tenantId, workerId, attemptToken: "not-a-uuid" }),
     (error) => error.status === 400,
   );
 });
