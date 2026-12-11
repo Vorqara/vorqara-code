@@ -41,7 +41,8 @@ export class ScannerWorkerService {
   async heartbeat(input: { jobId: string; tenantId: string; workerId: string; attemptToken: string }) {
     if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(input.jobId) ||
         !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(input.tenantId) ||
-        !/^[A-Za-z0-9._:-]{8,128}$/.test(input.workerId)) {
+        !/^[A-Za-z0-9._:-]{8,128}$/.test(input.workerId) ||
+        !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(input.attemptToken)) {
       throw new BadRequestException("Invalid scan heartbeat payload");
     }
     const renewed = await this.db.heartbeatScanJob(input.jobId, input.tenantId, input.workerId, input.attemptToken, 900);
