@@ -132,7 +132,7 @@ export class ScanQueueService {
       );
       return result.rows.map((row) => ({
         id: String(row.id), provider: String(row.provider), repository: String(row.full_name), status: String(row.status),
-        requestedRef: String(row.requested_ref), attempts: Number(row.attempts),
+        requestedRef: String(row.requested_ref), commitSha: row.commit_sha ? String(row.commit_sha) : null, attempts: Number(row.attempts),
         findingCount: Number(row.finding_count), policyStatus: String(row.policy_status), errorCode: row.error_code ? String(row.error_code) : null,
         createdAt: row.created_at, startedAt: row.started_at, finishedAt: row.finished_at,
       }));
