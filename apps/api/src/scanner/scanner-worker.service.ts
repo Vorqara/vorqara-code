@@ -99,10 +99,10 @@ export class ScannerWorkerService {
     };
   }
 
-  async complete(input: { jobId: string; tenantId: string; workerId: string; attemptToken: string; tools: ToolResult[] }) {
+  async complete(input: { jobId: string; tenantId: string; workerId: string; attemptToken: string; commitSha: string; tools: ToolResult[] }) {
     if (!/^[0-9a-f-]{36}$/i.test(input.jobId) || !/^[0-9a-f-]{36}$/i.test(input.tenantId) ||
         !/^[A-Za-z0-9._:-]{8,128}$/.test(input.workerId) ||
-        !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(input.attemptToken) || !Array.isArray(input.tools) || input.tools.length !== TOOLS.length) {
+        !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(input.attemptToken) || !/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/i.test(input.commitSha) || !Array.isArray(input.tools) || input.tools.length !== TOOLS.length) {
       throw new BadRequestException("Invalid scan completion payload");
     }
     const seen = new Set<string>();
@@ -128,13 +128,14 @@ export class ScannerWorkerService {
 
     const tenantId = await this.db.withTenant(input.tenantId, async (run) => {
       const jobResult = await run(
-        `SELECT id, tenant_id, repository_id, requested_by, worker_id, lease_token, lease_expires_at, status
+        `SELECT id, tenant_id, repository_id, requested_by, worker_id, lease_token, lease_expires_at, status, commit_sha
          FROM app.scan_jobs WHERE tenant_id = $1 AND id = $2 FOR UPDATE`,
         [input.tenantId, input.jobId],
       );
       const job = jobResult.rows[0];
       if (!job) throw new NotFoundException("Scan job not found");
       if (job.status !== "running" || job.worker_id !== input.workerId || job.lease_token !== input.attemptToken ||
+          (job.commit_sha && String(job.commit_sha).toLowerCase() !== input.commitSha.toLowerCase()) ||
           !job.lease_expires_at || new Date(job.lease_expires_at).getTime() <= Date.now()) {
         throw new ConflictException("The scan worker lease is no longer valid");
       }
@@ -278,9 +279,9 @@ export class ScannerWorkerService {
       }
       await run(
         `UPDATE app.scan_jobs SET status = $3, policy_status=$5, worker_id = NULL, lease_token = NULL, lease_expires_at = NULL,
-           finished_at = now(), error_code = $4 WHERE tenant_id = $1 AND id = $2`,
+           finished_at = now(), error_code = $4, commit_sha = $6 WHERE tenant_id = $1 AND id = $2`,
         [input.tenantId, input.jobId, allCompleted ? "completed" : "failed",
-          allCompleted ? null : "scanner_execution_failed", policyStatus],
+          allCompleted ? null : "scanner_execution_failed", policyStatus, input.commitSha.toLowerCase()],
       );
       await run(
         `INSERT INTO app.audit_log (tenant_id, actor_id, action, detail)
