@@ -162,12 +162,12 @@ test("completion rejects expired or mismatched worker leases", async () => {
   );
   const mismatched = fixture({ worker_id: "scanner-other-0001" });
   await assert.rejects(
-    () => mismatched.service.complete({ jobId, tenantId, workerId, attemptToken, tools: results }),
+    () => mismatched.service.complete({ jobId, tenantId, workerId, attemptToken, commitSha, tools: results }),
     (error) => error.status === 409,
   );
   const staleAttempt = fixture({ lease_token: "70000000-0000-4000-8000-000000000002" });
   await assert.rejects(
-    () => staleAttempt.service.complete({ jobId, tenantId, workerId, attemptToken, tools: results }),
+    () => staleAttempt.service.complete({ jobId, tenantId, workerId, attemptToken, commitSha, tools: results }),
     (error) => error.status === 409,
   );
 });
@@ -177,21 +177,21 @@ test("completion rejects path traversal, duplicate tools and incomplete tool set
   unsafe[0].findings[0].filePath = "src/../../secrets.txt";
   const { service } = fixture();
   await assert.rejects(
-    () => service.complete({ jobId, tenantId, workerId, attemptToken, tools: unsafe }),
+    () => service.complete({ jobId, tenantId, workerId, attemptToken, commitSha, tools: unsafe }),
     (error) => error.status === 400,
   );
   const windowsAbsolute = structuredClone(results);
   windowsAbsolute[0].findings[0].filePath = "C:\\secrets\\private.txt";
   await assert.rejects(
-    () => service.complete({ jobId, tenantId, workerId, attemptToken, tools: windowsAbsolute }),
+    () => service.complete({ jobId, tenantId, workerId, attemptToken, commitSha, tools: windowsAbsolute }),
     (error) => error.status === 400,
   );
   await assert.rejects(
-    () => service.complete({ jobId, tenantId, workerId, attemptToken, tools: [results[0], results[0], results[2]] }),
+    () => service.complete({ jobId, tenantId, workerId, attemptToken, commitSha, tools: [results[0], results[0], results[2]] }),
     (error) => error.status === 400,
   );
   await assert.rejects(
-    () => service.complete({ jobId, tenantId, workerId, attemptToken, tools: results.slice(0, 2) }),
+    () => service.complete({ jobId, tenantId, workerId, attemptToken, commitSha, tools: results.slice(0, 2) }),
     (error) => error.status === 400,
   );
 });
@@ -223,7 +223,7 @@ test("completion evaluates enabled workspace policy and fails the gate for thres
     if (sql.includes("blocking_count")) return { rows: [{ blocking_count: 1 }] };
     return { rows: [] };
   });
-  await fixtureData.service.complete({ jobId, tenantId, workerId, attemptToken, tools: results });
+  await fixtureData.service.complete({ jobId, tenantId, workerId, attemptToken, commitSha, tools: results });
   const evaluation = fixtureData.statements.find((entry) => entry.sql.includes("INSERT INTO app.scan_policy_evaluations"));
   assert.ok(evaluation);
   assert.equal(evaluation.params[3], "failed");
@@ -244,7 +244,7 @@ test("only successful scanner results reconcile absent prior open findings", asy
   });
   const partialResults = structuredClone(results);
   partialResults[1].status = "failed";
-  await fixtureData.service.complete({ jobId, tenantId, workerId, attemptToken, tools: partialResults });
+  await fixtureData.service.complete({ jobId, tenantId, workerId, attemptToken, commitSha, tools: partialResults });
   const reconciliations = fixtureData.statements.filter((entry) => entry.sql.includes("UPDATE app.canonical_findings AS cf"));
   assert.equal(reconciliations.length, 2, "failed scanner must not resolve historical findings");
   assert.ok(reconciliations.every((entry) => entry.params[0] === tenantId && entry.params[1] === fixtureData.row.repository_id && entry.params[3] === jobId));
@@ -261,13 +261,13 @@ test("failed scanner results never trigger automatic finding resolution", async 
     return { rows: [] };
   });
   const failedResults = structuredClone(results).map((item) => ({ ...item, status: "failed" }));
-  await fixtureData.service.complete({ jobId, tenantId, workerId, attemptToken, tools: failedResults });
+  await fixtureData.service.complete({ jobId, tenantId, workerId, attemptToken, commitSha, tools: failedResults });
   assert.equal(fixtureData.statements.some((entry) => entry.sql.includes("UPDATE app.canonical_findings AS cf")), false);
 });
 
 test("completion persists stable canonical identities and links each scan observation", async () => {
   const { service, statements } = fixture();
-  await service.complete({ jobId, tenantId, workerId, attemptToken, tools: results });
+  await service.complete({ jobId, tenantId, workerId, attemptToken, commitSha, tools: results });
   const canonical = statements.find((entry) => entry.sql.includes("INSERT INTO app.canonical_findings"));
   assert.ok(canonical, "canonical finding must be upserted before observation insert");
   assert.match(canonical.sql, /ON CONFLICT \(tenant_id, repository_id, tool, fingerprint\)/);
@@ -284,7 +284,7 @@ test("completion audits findings reopened by a later scan", async () => {
     if (sql.includes("SELECT id, external_key FROM app.canonical_findings")) return { rows: [{ id: "canonical-1", external_key: "sg-1" }] };
     return { rows: [] };
   });
-  await fixtureData.service.complete({ jobId, tenantId, workerId, attemptToken, tools: results });
+  await fixtureData.service.complete({ jobId, tenantId, workerId, attemptToken, commitSha, tools: results });
   const reopened = fixtureData.statements.find((entry) => entry.sql.includes("finding.reopened_after_rescan"));
   assert.ok(reopened, "reopening a resolved finding must be audited");
   assert.deepEqual(JSON.parse(reopened.params[4]), ["canonical-1"]);
@@ -295,7 +295,7 @@ test("completion rejects duplicate finding identifiers within one scanner result
   duplicateResults[0].findings.push({ ...duplicateResults[0].findings[0] });
   const { service } = fixture();
   await assert.rejects(
-    () => service.complete({ jobId, tenantId, workerId, attemptToken, tools: duplicateResults }),
+    () => service.complete({ jobId, tenantId, workerId, attemptToken, commitSha, tools: duplicateResults }),
     (error) => error.status === 400,
   );
 });
