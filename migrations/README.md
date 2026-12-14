@@ -28,6 +28,7 @@ drill and staging validation are complete.
 20. `0020_provider_neutral_scan_queue.sql` — shared GitHub/GitLab job admission and leased worker claims; GitLab credentials remain encrypted and are resolved by the API.
 21. `0021_scanner_lease_recovery.sql` — authenticated lease heartbeats and worker failure reports, with bounded retry backoff and terminal failure after three attempts.
 22. `0022_scanner_attempt_fencing.sql` — per-attempt UUID fencing carried through claim, heartbeat, failure and result acceptance.
+23. `0023_scan_source_provenance.sql` — records the exact Git commit object ID used to produce accepted scan results.
 
 ## Disposable database verification
 
@@ -40,7 +41,7 @@ DATABASE_URL="postgresql://..." npm run test:migrations
 The CI workflow applies all migrations, seeds legacy rows, verifies tenant-aware
 foreign keys and forced RLS, checks the restricted application role, validates
 workspace selection/session rotation, tests GitHub repository isolation, and
-checks atomic provider-neutral scan job claims through the dedicated worker executor, including GitLab project and connection scope, one-time callback-state consumption, signed webhook ledger permissions, restricted workspace-scoped installation inventory access, and scanner lease heartbeat/retry/per-attempt stale-worker fencing behavior.
+checks atomic provider-neutral scan job claims through the dedicated worker executor, including GitLab project and connection scope, one-time callback-state consumption, signed webhook ledger permissions, restricted workspace-scoped installation inventory access, and scanner lease heartbeat/retry/per-attempt stale-worker fencing behavior and source commit format enforcement.
 
 ## Tenant isolation model
 
