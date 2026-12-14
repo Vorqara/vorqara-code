@@ -115,7 +115,7 @@ export class ScanQueueService {
     return this.db.withMembership(context.identityId, context.workspaceId, async (run) => {
       const result = await run(
         `SELECT j.id, j.status, j.requested_ref, j.attempts, j.error_code,
-                j.created_at, j.started_at, j.finished_at, j.policy_status, j.provider,\n                COALESCE(gr.full_name, gp.path_with_namespace) AS full_name,
+                j.created_at, j.started_at, j.finished_at, j.policy_status, j.provider, j.commit_sha,\n                COALESCE(gr.full_name, gp.path_with_namespace) AS full_name,
                 COUNT(DISTINCT f.id)::int AS finding_count
          FROM app.scan_jobs j
          LEFT JOIN app.github_repositories gr
