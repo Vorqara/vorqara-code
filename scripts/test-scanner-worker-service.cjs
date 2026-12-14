@@ -7,6 +7,7 @@ const jobId = "30000000-0000-4000-8000-000000000001";
 const tenantId = "10000000-0000-4000-8000-000000000001";
 const workerId = "scanner-test-0001";
 const attemptToken = "70000000-0000-4000-8000-000000000001";
+const commitSha = "a".repeat(40);
 
 function fixture(overrides = {}) {
   const statements = [];
@@ -17,6 +18,7 @@ function fixture(overrides = {}) {
     lease_token: attemptToken,
     lease_expires_at: new Date(Date.now() + 60_000),
     status: "running",
+    commit_sha: null,
     ...overrides,
   };
   const db = {
@@ -134,18 +136,28 @@ test("failure reports accept only safe error codes and delegate the active lease
 
 test("completion stores normalized results and marks the leased job completed", async () => {
   const { service, statements } = fixture();
-  const result = await service.complete({ jobId, tenantId, workerId, attemptToken, tools: results });
+  const result = await service.complete({ jobId, tenantId, workerId, attemptToken, commitSha, tools: results });
   assert.deepEqual(result, { accepted: true, tenantId });
   assert.equal(statements.filter((entry) => entry.sql.includes("INSERT INTO app.scans")).length, 3);
   assert.equal(statements.filter((entry) => entry.sql.includes("INSERT INTO app.findings")).length, 1);
-  assert.ok(statements.some((entry) => entry.sql.includes("UPDATE app.scan_jobs")));
+  assert.ok(statements.some((entry) => entry.sql.includes("UPDATE app.scan_jobs") && entry.sql.includes("commit_sha")));
+  const completionUpdate = statements.find((entry) => entry.sql.includes("UPDATE app.scan_jobs"));
+  assert.equal(completionUpdate.params[5], commitSha);
   assert.ok(statements.some((entry) => entry.sql.includes("INSERT INTO app.audit_log")));
+});
+
+test("completion rejects malformed source commit identifiers", async () => {
+  const { service } = fixture();
+  await assert.rejects(
+    () => service.complete({ jobId, tenantId, workerId, attemptToken, commitSha: "main", tools: results }),
+    (error) => error.status === 400,
+  );
 });
 
 test("completion rejects expired or mismatched worker leases", async () => {
   const expired = fixture({ lease_expires_at: new Date(Date.now() - 1000) });
   await assert.rejects(
-    () => expired.service.complete({ jobId, tenantId, workerId, attemptToken, tools: results }),
+    () => expired.service.complete({ jobId, tenantId, workerId, attemptToken, commitSha, tools: results }),
     (error) => error.status === 409,
   );
   const mismatched = fixture({ worker_id: "scanner-other-0001" });
