@@ -144,10 +144,15 @@ async function processJob(job: Job, repositoryToken: string, signal: AbortSignal
     if (fetch.code !== 0 || /filtering not recognized|filter.*not supported|filter.*unsupported/i.test(fetch.stderr)) {
       throw new Error("Repository checkout failed: partial clone filtering is required");
     }
-    const tree = await command("git", ["ls-tree", "-r", "-z", "FETCH_HEAD"], checkout, scannerEnv, signal);
+    const resolved = await command("git", ["rev-parse", "--verify", "FETCH_HEAD^{commit}"], checkout, scannerEnv, signal);
+    const commitSha = resolved.stdout.trim().toLowerCase();
+    if (resolved.code !== 0 || !/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.test(commitSha)) {
+      throw new Error("Repository checkout failed: immutable commit could not be resolved");
+    }
+    const tree = await command("git", ["ls-tree", "-r", "-z", commitSha], checkout, scannerEnv, signal);
     if (tree.code !== 0) throw new Error("Repository checkout failed: source tree preflight unavailable");
     parseGitTreeFileCount(tree.stdout);
-    const materialize = await command("git", ["checkout", "--force", "--detach", "FETCH_HEAD"], checkout, checkoutEnv, signal);
+    const materialize = await command("git", ["checkout", "--force", "--detach", commitSha], checkout, checkoutEnv, signal);
     if (materialize.code !== 0) throw new Error("Repository checkout failed");
     await unlink(askpass).catch(() => undefined);
     await rm(join(checkout, ".git"), { recursive: true, force: true });
@@ -158,7 +163,7 @@ async function processJob(job: Job, repositoryToken: string, signal: AbortSignal
     }
     if (signal.aborted) throw new Error("Scanner lease lost");
     await api("/api/internal/scanner/jobs/complete", {
-      jobId: job.id, tenantId: job.tenantId, workerId: WORKER_ID, attemptToken: job.attemptToken, tools: results,
+      jobId: job.id, tenantId: job.tenantId, workerId: WORKER_ID, attemptToken: job.attemptToken, commitSha, tools: results,
     });
   } finally {
     await rm(root, { recursive: true, force: true, maxRetries: 3 });
