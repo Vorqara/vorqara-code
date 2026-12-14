@@ -53,6 +53,7 @@ export type ScanJob = {
   status: "queued" | "running" | "completed" | "failed" | "cancelled";
   policyStatus?: "not_evaluated" | "passed" | "failed" | "warning";
   requestedRef: string;
+  commitSha?: string | null;
   attempts: number;
   findingCount: number;
   errorCode: string | null;

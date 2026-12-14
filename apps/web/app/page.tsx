@@ -491,6 +491,7 @@ export default function HomePage() {
                         <span className="workspace-details" style={{ minWidth: 0 }}>
                           <strong>{job.repository}</strong>
                           <span>{job.requestedRef} · {new Date(job.createdAt).toLocaleString()}</span>
+                          {job.commitSha && <span title={job.commitSha}>Source commit · {job.commitSha.slice(0, 12)}</span>}
                         </span>
                         <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
                           <span className="workspace-state">{job.status} · {job.findingCount} findings · policy {job.policyStatus ?? "not_evaluated"}</span>

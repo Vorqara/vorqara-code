@@ -170,6 +170,24 @@ export class DatabaseService implements OnModuleInit, OnModuleDestroy {
     return result.rows[0] ?? null;
   }
 
+  /** Extend only a live lease still owned by this worker and tenant. */
+  async heartbeatScanJob(jobId: string, tenantId: string, workerId: string, attemptToken: string, leaseSeconds = 900): Promise<boolean> {
+    const result = await this.pool.query<{ renewed: boolean }>(
+      "SELECT app.heartbeat_scan_job($1, $2, $3, $4, $5) AS renewed",
+      [jobId, tenantId, workerId, attemptToken, leaseSeconds],
+    );
+    return result.rows[0]?.renewed === true;
+  }
+
+  /** Fail only a live lease still owned by this worker and tenant. */
+  async failScanJob(jobId: string, tenantId: string, workerId: string, attemptToken: string, errorCode: string): Promise<boolean> {
+    const result = await this.pool.query<{ failed: boolean }>(
+      "SELECT app.fail_scan_job($1, $2, $3, $4, $5) AS failed",
+      [jobId, tenantId, workerId, attemptToken, errorCode],
+    );
+    return result.rows[0]?.failed === true;
+  }
+
   /** Privileged internal tenant context only. Request handlers must use withMembership. */
   async withTenant<T>(tenantId: string, fn: (run: TenantQuery) => Promise<T>): Promise<T> {
     if (!UUID_PATTERN.test(tenantId)) throw new Error("A valid tenant UUID is required");

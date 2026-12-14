@@ -115,7 +115,8 @@ export class ScanQueueService {
     return this.db.withMembership(context.identityId, context.workspaceId, async (run) => {
       const result = await run(
         `SELECT j.id, j.status, j.requested_ref, j.attempts, j.error_code,
-                j.created_at, j.started_at, j.finished_at, j.policy_status, j.provider,\n                COALESCE(gr.full_name, gp.path_with_namespace) AS full_name,
+                j.created_at, j.started_at, j.finished_at, j.policy_status, j.provider, j.commit_sha,
+                COALESCE(gr.full_name, gp.path_with_namespace) AS full_name,
                 COUNT(DISTINCT f.id)::int AS finding_count
          FROM app.scan_jobs j
          LEFT JOIN app.github_repositories gr
@@ -132,7 +133,7 @@ export class ScanQueueService {
       );
       return result.rows.map((row) => ({
         id: String(row.id), provider: String(row.provider), repository: String(row.full_name), status: String(row.status),
-        requestedRef: String(row.requested_ref), attempts: Number(row.attempts),
+        requestedRef: String(row.requested_ref), commitSha: row.commit_sha ? String(row.commit_sha) : null, attempts: Number(row.attempts),
         findingCount: Number(row.finding_count), policyStatus: String(row.policy_status), errorCode: row.error_code ? String(row.error_code) : null,
         createdAt: row.created_at, startedAt: row.started_at, finishedAt: row.finished_at,
       }));
