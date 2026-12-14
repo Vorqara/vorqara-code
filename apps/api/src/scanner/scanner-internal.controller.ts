@@ -68,11 +68,11 @@ export class ScannerInternalController {
       throw new BadRequestException("A scan completion payload is required");
     }
     const value = body as Record<string, unknown>;
-    if (typeof value.jobId !== "string" || typeof value.tenantId !== "string" || typeof value.workerId !== "string" || typeof value.attemptToken !== "string" || !Array.isArray(value.tools)) {
+    if (typeof value.jobId !== "string" || typeof value.tenantId !== "string" || typeof value.workerId !== "string" || typeof value.attemptToken !== "string" || typeof value.commitSha !== "string" || !Array.isArray(value.tools)) {
       throw new BadRequestException("Job ID, worker ID and tool results are required");
     }
     return this.scanner.complete({
-      jobId: value.jobId, tenantId: value.tenantId, workerId: value.workerId, attemptToken: value.attemptToken, tools: value.tools as never[],
+      jobId: value.jobId, tenantId: value.tenantId, workerId: value.workerId, attemptToken: value.attemptToken, commitSha: value.commitSha, tools: value.tools as never[],
     });
   }
 }
