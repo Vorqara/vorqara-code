@@ -97,7 +97,7 @@ BEGIN
   SELECT * INTO current_job FROM app.scan_jobs WHERE id='96000000-0000-4000-8000-000000000011';
   IF current_job.status <> 'failed' OR current_job.worker_id IS NOT NULL OR current_job.lease_expires_at IS NOT NULL
      OR current_job.lease_token IS NOT NULL OR current_job.finished_at IS NULL THEN RAISE EXCEPTION 'Third failure did not mark job terminal'; END IF;
-END $;
+END $$;
 
 UPDATE app.scan_jobs SET commit_sha=repeat('a',40)
  WHERE id='96000000-0000-4000-8000-000000000011';
