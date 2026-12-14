@@ -97,6 +97,22 @@ BEGIN
   SELECT * INTO current_job FROM app.scan_jobs WHERE id='96000000-0000-4000-8000-000000000011';
   IF current_job.status <> 'failed' OR current_job.worker_id IS NOT NULL OR current_job.lease_expires_at IS NOT NULL
      OR current_job.lease_token IS NOT NULL OR current_job.finished_at IS NULL THEN RAISE EXCEPTION 'Third failure did not mark job terminal'; END IF;
-END $$;
+END $;
+
+UPDATE app.scan_jobs SET commit_sha=repeat('a',40)
+ WHERE id='96000000-0000-4000-8000-000000000011';
+DO $
+BEGIN
+  BEGIN
+    UPDATE app.scan_jobs SET commit_sha='not-a-commit-sha'
+     WHERE id='96000000-0000-4000-8000-000000000011';
+    RAISE EXCEPTION 'Invalid source commit identifier was accepted';
+  EXCEPTION WHEN check_violation THEN
+    NULL;
+  END;
+  IF (SELECT commit_sha FROM app.scan_jobs WHERE id='96000000-0000-4000-8000-000000000011') <> repeat('a',40) THEN
+    RAISE EXCEPTION 'Valid source commit identifier was not persisted';
+  END IF;
+END $;
 RESET ROLE;
 ROLLBACK;
