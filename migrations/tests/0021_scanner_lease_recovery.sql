@@ -101,7 +101,7 @@ END $;
 
 UPDATE app.scan_jobs SET commit_sha=repeat('a',40)
  WHERE id='96000000-0000-4000-8000-000000000011';
-DO $
+DO $provenance$
 BEGIN
   BEGIN
     UPDATE app.scan_jobs SET commit_sha='not-a-commit-sha'
@@ -113,6 +113,6 @@ BEGIN
   IF (SELECT commit_sha FROM app.scan_jobs WHERE id='96000000-0000-4000-8000-000000000011') <> repeat('a',40) THEN
     RAISE EXCEPTION 'Valid source commit identifier was not persisted';
   END IF;
-END $;
+END $provenance$;
 RESET ROLE;
 ROLLBACK;
